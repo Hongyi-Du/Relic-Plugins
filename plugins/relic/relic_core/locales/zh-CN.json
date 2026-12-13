@@ -1302,5 +1302,8 @@
  "wb.budget.ok": "现在可以调用",
  "wb.budget.left": "还能用 {left}%",
  "wb.budget.no": "现在不调用：{detail}",
- "wb.budget.reader_failed": "读数失败：{error}"
+ "wb.budget.reader_failed": "读数失败：{error}",
+ "wb.items_hidden": "还有 {n} 条较早的成果没列出：报告里有全部",
+ "wb.seat.call_untimed": "最近一次调用 {call}（第 {iteration} 轮）：{state}",
+ "wb.budget.week_no_reset": "本周已用 {used}%（重置时间未知）"
 }

@@ -64,7 +64,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"
@@ -86,7 +87,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     },
     {
      "id": "seat-prover",
@@ -101,7 +103,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     },
     {
      "id": "seat-skeptic",
@@ -133,7 +136,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"
@@ -155,11 +159,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": [
-      "命题：D(3)=2，D(3)^2=4>3",
-      "F2@1 · lead · 刚刚 · 已提交 · 未核验",
-      "反驳 F1@1"
-     ]
+     "more": [],
+     "detail": "F2@1"
     },
     {
      "id": "item-F1",
@@ -174,15 +175,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": [
-      "命题：D(N)^2 ≤ 8 log N / log 3 + 1",
-      "内容：对所有 N 成立",
-      "F1@1 · prover · 刚刚 · 已被新版本取代 · 未核验",
-      "F1@2 · prover · 刚刚 · 已提交 · 未核验 · 修正上界",
-      "被 F2@1 反驳",
-      "被 O1 反驳",
-      "lead：反驳（O1）N = 3 时不成立"
-     ]
+     "more": [],
+     "detail": "F1@2"
     }
    ],
    "empty": "还没有"
@@ -202,7 +196,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"
@@ -235,7 +230,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"
@@ -267,7 +263,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"
@@ -290,7 +287,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "还没有"

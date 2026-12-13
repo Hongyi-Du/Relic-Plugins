@@ -190,21 +190,6 @@
   "text": "more"
  },
  {
-  "kind": "more",
-  "id": "research-row-item-F2-more-0",
-  "text": "命题：D(3)=2，D(3)^2=4>3"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F2-more-1",
-  "text": "F2@1 · lead · 刚刚 · 已提交 · 未核验"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F2-more-2",
-  "text": "反驳 F1@1"
- },
- {
   "kind": "row",
   "id": "research-row-item-F1",
   "text": "F1@2  辅助估计",
@@ -229,41 +214,6 @@
   "kind": "more-toggle",
   "id": "research-row-item-F1-more",
   "text": "more"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-0",
-  "text": "命题：D(N)^2 ≤ 8 log N / log 3 + 1"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-1",
-  "text": "内容：对所有 N 成立"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-2",
-  "text": "F1@1 · prover · 刚刚 · 已被新版本取代 · 未核验"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-3",
-  "text": "F1@2 · prover · 刚刚 · 已提交 · 未核验 · 修正上界"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-4",
-  "text": "被 F2@1 反驳"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-5",
-  "text": "被 O1 反驳"
- },
- {
-  "kind": "more",
-  "id": "research-row-item-F1-more-6",
-  "text": "lead：反驳（O1）N = 3 时不成立"
  },
  {
   "kind": "section",

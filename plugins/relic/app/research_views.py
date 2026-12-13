@@ -234,10 +234,12 @@ def _w(word, lang, /, **args):
     return i18n.t(word, lang, **args)
 
 
-def _row(rid, title, dot="none", badges=(), lines=(), warn="", actions=(), more=()):
+def _row(rid, title, dot="none", badges=(), lines=(), warn="", actions=(), more=(), detail=""):
+    """detail: a result's reference whose lines (versions, links, reviews, checks) the client asks for when the person
+    opens the row (GET research/item?ref=...&view=1), so the list itself stays small."""
     return {"id": rid, "dot": dot if dot in DOTS else "none", "title": title, "badges": [b for b in badges if b],
             "lines": [l for l in lines if l], "warn": warn or "", "actions": list(actions),
-            "more": [m for m in more if m]}
+            "more": [m for m in more if m], "detail": detail}
 
 
 def _action(aid, label, body=None):
@@ -315,8 +317,11 @@ def _seat_rows(snap, lang, now, pid):
         lines.append(_w("wb.seat.model", lang, asked=s["requested_model"] or _w("findings.unknown", lang),
                         returned=s["returned_model"] or _w("findings.unknown", lang)))
         if s["call"]:
-            lines.append(_w("wb.seat.call", lang, call=s["call"], iteration=s["iteration"] or 0,
-                            state=s["state_label"], when=ago(s["ended_at"] or s["started_at"], lang, now)))
+            when = ago(s["ended_at"] or s["started_at"], lang, now)
+            lines.append(_w("wb.seat.call", lang, call=s["call"], iteration=s["iteration"] or 0, state=s["state_label"],
+                            when=when) if when else
+                         _w("wb.seat.call_untimed", lang, call=s["call"], iteration=s["iteration"] or 0,
+                            state=s["state_label"]))
         if s["runner"]:
             lines.append(_w("wb.seat.runner", lang, state=_table(RUNNER_WORDS, s["runner"]["state"], lang), reason=(" · " + s["runner"]["reason"]) if s["runner"]["reason"]
                             and not s["runner"]["reason"].startswith("starting:") else ""))
@@ -353,9 +358,12 @@ def _seat_rows(snap, lang, now, pid):
     return rows
 
 
+ITEM_ROWS = 100  # the newest results listed; the report has them all
+
+
 def _item_rows(store, org, snap, lang, now):
     rows = []
-    for i in snap["items"][:200]:
+    for i in snap["items"][:ITEM_ROWS]:
         flags = i.get("flags") or {}
         lines = [_w("wb.item.meta", lang, kind=i["kind_label"], state=i["state_label"], level=i["level_label"],
                     author=_who(i["author"], lang), when=ago(i["at"], lang, now))]
@@ -369,9 +377,16 @@ def _item_rows(store, org, snap, lang, now):
         if i["level"] in ("target", "external") and i["state"] != "refuted":
             dot = "done"
         rows.append(_row("item-" + i["ref"].partition("@")[0], "%s  %s" % (i["ref"], i["title"]), dot,
-                         badges=[i["kind_label"], i["level_label"]], lines=lines,
-                         more=_item_more(store, org, i["ref"], lang, now)))
+                         badges=[i["kind_label"], i["level_label"]], lines=lines, detail=i["ref"]))
+    hidden = len(snap["items"]) - ITEM_ROWS
+    if hidden > 0:
+        rows.append(_row("items-older", _w("wb.items_hidden", lang, n=hidden), "none"))
     return rows
+
+
+def item_view(store, org_id, ref, lang=None):
+    """The lines shown when the person opens a result's row."""
+    return {"ref": ref, "more": _item_more(store, store.get(org_id), ref, lang or person_language(), time.time())}
 
 
 def _item_more(store, org, ref, lang, now):
@@ -482,8 +497,9 @@ def _budget_rows(snap, lang, now):
         if b["week_used"] is None:
             lines.append(_w("wb.budget.week_unknown", lang))
         else:
-            lines.append(_w("wb.budget.week", lang, used=round(float(b["week_used"]), 1),
-                            reset=_reset_text(b["week_resets"])))
+            used = round(float(b["week_used"]), 1)
+            lines.append(_w("wb.budget.week", lang, used=used, reset=_reset_text(b["week_resets"]))
+                         if _epoch(b["week_resets"]) else _w("wb.budget.week_no_reset", lang, used=used))
             lines.append(_w("wb.budget.read", lang, source=b["week_source"] or _w("findings.unknown", lang),
                             when=ago(b["week_read_at"], lang, now)))
         if b["five_hour_used"] is not None:

@@ -64,7 +64,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"
@@ -86,7 +87,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     },
     {
      "id": "seat-prover",
@@ -101,7 +103,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     },
     {
      "id": "seat-skeptic",
@@ -133,7 +136,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"
@@ -155,11 +159,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": [
-      "Statement: D(3)=2，D(3)^2=4>3",
-      "F2@1 · lead · just now · submitted · not verified",
-      "Refutes F1@1"
-     ]
+     "more": [],
+     "detail": "F2@1"
     },
     {
      "id": "item-F1",
@@ -174,15 +175,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": [
-      "Statement: D(N)^2 ≤ 8 log N / log 3 + 1",
-      "Content: 对所有 N 成立",
-      "F1@1 · prover · just now · superseded · not verified",
-      "F1@2 · prover · just now · submitted · not verified · 修正上界",
-      "Refuted by F2@1",
-      "Refuted by O1",
-      "lead: refuted (O1) N = 3 时不成立"
-     ]
+     "more": [],
+     "detail": "F1@2"
     }
    ],
    "empty": "None yet"
@@ -202,7 +196,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"
@@ -235,7 +230,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"
@@ -267,7 +263,8 @@
        }
       }
      ],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"
@@ -290,7 +287,8 @@
      ],
      "warn": "",
      "actions": [],
-     "more": []
+     "more": [],
+     "detail": ""
     }
    ],
    "empty": "None yet"

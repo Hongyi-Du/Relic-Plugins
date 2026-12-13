@@ -150,9 +150,12 @@ class Workbench(unittest.TestCase):
         self.assertEqual(rows["pause-1"]["actions"][0]["body"], {"project": "main", "scope": "member",
                                                                  "member": "prover"})
         self.assertTrue(any(line.startswith("被反驳") for line in rows["chain-1"]["lines"]), rows["chain-1"])
-        self.assertTrue(any("被 F2@1 反驳" == m or "被 O1 反驳" == m for m in rows["item-F1"]["more"])
-                        or any(m.startswith("修订") or m.startswith("lead：反驳") for m in rows["item-F1"]["more"]),
-                        rows["item-F1"]["more"])
+        self.assertEqual(rows["item-F1"]["detail"], "F1@2")  # its lines come when the row is opened
+        code, opened = self.call("/api/org/%s/research/item?view=1&ref=F1@2" % self.oid)
+        self.assertIn("被 F2@1 反驳", opened["more"])
+        self.assertTrue(any(m.startswith("lead：反驳（O1）") for m in opened["more"]), opened["more"])
+        code, small = self.call("/api/org/%s/research?view=1" % self.oid)
+        self.assertEqual(sorted(small), ["at", "name", "org", "projects", "view"])  # only what the clients draw
         self.assertEqual(rows["verifier-lean"]["actions"][0]["path"], "trust")
         self.assertEqual(rows["round-B1"]["actions"][0]["path"], "reveal")
         self.assertEqual([a["path"] for a in v["actions"]], ["pause", "pause", "report"])
