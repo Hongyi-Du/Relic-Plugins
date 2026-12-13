@@ -85,6 +85,55 @@ def wakeable(seat, config=None):
                 and config and config.get("harness") == seat.get("harness"))
 
 
+def _off(switch):
+    """", since <time> (<reason>)" of a switch that is off (Store.switched_off), in the person's language."""
+    reason = " ".join((switch.get("reason") or "").split())[:200]
+    return ((i18n.t("send.off_since", at=switch["at"]) if switch.get("at") else "") +
+            (i18n.t("send.off_reason", reason=reason) if reason else ""))
+
+
+def _why_not(store, org, member):
+    """Why a message wakes no turn of this member while the organization's auto-wake is on; None when it does (a busy
+    member is woken once its turn ends)."""
+    seat = org["members"][member]
+    config = store.seat_config(org["id"], member, org)
+    carrier = seat.get("carrier") or ""
+    if not carrier:
+        return i18n.t("send.why_empty")
+    if not (seat.get("auto_wake", True) and config.get("auto_wake", True)):
+        return i18n.t("send.why_seat", off=_off(store.switched_off(org, member)))
+    if not codex_parent(carrier) and wakeable(seat, config):
+        return None
+    if seat.get("harness") == "claude-chat":
+        return i18n.t("send.why_chat")
+    if "/" in carrier:
+        return i18n.t("send.why_subagent")
+    if config.get("harness") == seat.get("harness"):  # set up, but nothing can deliver there (a Mac's desktop apps)
+        return i18n.t("send.why_unavailable")
+    return i18n.t("send.why_unset")
+
+
+def not_woken(store, org, members):
+    """For the sender of a message in org: which of its recipients auto-wake does not reach, and why; None when it
+    reaches them all. 2026-12-12: the person's GPT chat wrote to an Antigravity member whose organization's auto-wake
+    had been off for two weeks; the result said only "sent", and the two waited three hours for an answer."""
+    members = [m for m in members if m in org["members"]]  # the person is written to, never woken
+    if not members or org.get("status") != "active":
+        return None
+    if not org.get("auto_wake", True):
+        whys = {i18n.t("send.why_org", org=org["name"], off=_off(store.switched_off(org))): members}
+    else:
+        whys = {}
+        for member in members:
+            why = _why_not(store, org, member)
+            if why:
+                whys.setdefault(why, []).append(member)
+    if not whys:
+        return None
+    return i18n.t("send.not_woken", list=i18n.t("send.why_sep").join(
+        i18n.t("send.why", who=", ".join(names), why=why) for why, names in whys.items()))
+
+
 def busy(store, org_id, member, seat, now=None):
     """Whether the seat's session is running a turn, in this seat or in another one it holds: a session takes one
     turn at a time."""

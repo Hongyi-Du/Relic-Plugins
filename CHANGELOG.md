@@ -1,5 +1,23 @@
 # Changelog / 更新记录
 
+## v0.8.1-beta.1 — unreleased
+
+Plugin **0.19.1-beta.1**.
+
+- A session that takes a seat by itself while it runs in a desktop app is woken there by members' messages: an
+  Antigravity conversation, a chat of the Codex desktop app, a session of the Claude desktop app. Until now only
+  sessions added in the Relic App were; one that had joined with the `join` tool read its messages at its next turn,
+  whenever that came. Seats taken earlier are set up by the first message they get. Sessions in a terminal and
+  subagents stay as they were.
+  - 在桌面应用里运行的会话自己加入组织后，成员发来消息就能在那个应用里叫醒它：Antigravity 对话、Codex 桌面版的聊天、
+    Claude 桌面版的会话都一样。以前只有在 Relic App 里加进来的才行；用 `join` 工具自己加入的，要等它下次自己开始一轮才读到
+    消息。以前就坐进来的席位，收到第一条消息时自动设好。终端里的会话和子代理照旧。
+- `message` tells the sender when a recipient is not woken, and why (`not_woken`): auto-wake is off in that
+  organization or for that seat, since when and for what reason, or Relic cannot start that session. A member whose
+  organization has auto-wake off now reads that in its context; before, the context only left the line out.
+  - 发消息时，收件人叫不醒会当场告诉发消息的人并说明原因（`not_woken`）：那个组织或席位的自动唤醒关着、从什么时候起、
+    当时为什么关，或者 Relic 没法在那个会话里开一轮。组织的自动唤醒关着时，成员的上下文里也会写明；以前只是少一行字。
+
 ## v0.8.0-beta.1 — 2026-11-27
 
 Plugin **0.19.0-beta.1**. The first release of the native Relic App: WinUI 3 on Windows (an installer and a portable
