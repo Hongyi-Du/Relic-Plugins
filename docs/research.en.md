@@ -74,3 +74,24 @@ others import.
   Export leaves out accounts, credentials, sessions and ids, results, readings, strong rules and approvals. Local
   paths become blanks, and a package holding a local path, a credential, a session id or an organization id is
   refused. The bundled Goldbach template is in `plugins/relic/templates/goldbach-campaign`.
+
+## The research workbench in the Relic App
+
+The flask button in the toolbar opens the selected organization's research workbench (the same on Windows and macOS):
+
+- **Members**: each seat's duties, where it runs (one-shot calls, desktop app, command line, in the App, not started;
+  "unknown" when it cannot be told), the model asked for and the model that answered ("unknown" when the client did not
+  say), the state of its last call (pending, started, returned, failed, empty, stopped, lost, blocked before it
+  started), its runner, its latest activity and where it came from, how long it has been quiet, the output limit, the
+  client's own error, the recovery chosen, and its answer and raw output files. A member whose client is missing or
+  who has no session says why. A call seat can be run once or stopped.
+- **Results**: the newest 100 with their state, verification level, why they are to be re-reviewed and whether they are
+  sealed; opening one loads its versions, links, reviews and checks.
+- **Correction chains, blind rounds** (with Reveal), **verification** (a verifier's command runs only after you trust
+  it; each check shows its verdict, level, time, what is unresolved, the axioms used and the statement digest) and the
+  **budget** (the week's use and reset, where the reading came from, the limit, concurrency, and whether calls may start
+  now and why not).
+- At the top, "Pause new calls" and "Pause and stop running calls" pause the whole project, and "Write the report"
+  writes the report. Only you lift a pause you set.
+
+It refreshes every 5 seconds and redraws only the rows that changed.

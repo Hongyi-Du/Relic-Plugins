@@ -820,9 +820,14 @@ class Handler(BaseHTTPRequestHandler):
             if rest == ["step"]:
                 return self._json(views.step(seat["carrier"], q.get("i") or 0))
             return self._json(views.convo(seat["carrier"]))
-        if rest == ["research"]:  # the research workbench (app/research_views.py)
-            return self._json(research_views.snapshot(store, org_id, self.app.lang(), q.get("project")))
+        if rest == ["research"]:  # the research workbench (app/research_views.py); view=1: only what the clients draw
+            snap = research_views.snapshot(store, org_id, self.app.lang(), q.get("project"))
+            if q.get("view"):
+                snap = {k: snap[k] for k in ("org", "name", "projects", "empty", "text", "view", "at") if k in snap}
+            return self._json(snap)
         if rest == ["research", "item"]:
+            if q.get("view"):  # the lines of an opened row in the workbench
+                return self._json(research_views.item_view(store, org_id, q.get("ref") or "", self.app.lang()))
             return self._json(research_views.item(store, org_id, q.get("ref") or "", self.app.lang()))
         if rest == ["thread"]:
             return self._json(views.thread(store, org_id, q.get("root") or 0))

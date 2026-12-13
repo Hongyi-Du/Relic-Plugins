@@ -1403,5 +1403,8 @@
  "wb.budget.ok": "Calls may start now",
  "wb.budget.left": "{left}% left",
  "wb.budget.no": "No calls now: {detail}",
- "wb.budget.reader_failed": "Reading failed: {error}"
+ "wb.budget.reader_failed": "Reading failed: {error}",
+ "wb.items_hidden": "{n} older results are not listed: the report has them all",
+ "wb.seat.call_untimed": "Last call {call} (round {iteration}): {state}",
+ "wb.budget.week_no_reset": "{used}% of the week used (reset time unknown)"
 }

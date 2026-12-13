@@ -48,7 +48,7 @@ def plan(view):
                 out.append({"kind": "warn", "id": rid + "-warn", "text": row["warn"]})
             for action in row["actions"]:
                 out.append({"kind": "row-action", "id": "%s-action-%s" % (rid, action["id"]), "text": action["label"]})
-            if row["more"]:
+            if row["more"] or row.get("detail"):  # a result's own lines are loaded when its row is opened
                 out.append({"kind": "more-toggle", "id": rid + "-more", "text": "more"})
                 for n, line in enumerate(row["more"]):
                     out.append({"kind": "more", "id": "%s-more-%d" % (rid, n), "text": line})

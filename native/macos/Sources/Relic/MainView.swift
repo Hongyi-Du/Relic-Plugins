@@ -187,6 +187,9 @@ struct AppToolbar: View {
                 // Last, so the commands before it keep their positions.
                 let working = m.monitor.working
                 IconButton(title: working > 0 ? m.t("appbar.monitor", ["n": String(working)]) : m.t("appbar.monitor_idle"), icon: "chart", badge: working, size: 16, height: 28) { m.sheet = .monitor }
+                IconButton(title: m.t("wb.toolbar"), icon: "lab", size: 16, height: 28) {
+                    if m.organization.isEmpty { m.notice = m.t("wb.choose_org") } else { m.sheet = .research }
+                }.accessibilityIdentifier("toolbar-research")
             }
             .background(GeometryReader { proxy in Color.clear.preference(key: ToolbarControlBounds.self, value: [proxy.frame(in: .named("appbar"))]) })
         }.padding(.leading, WindowChrome.controlsWidth).padding(.trailing, 8).frame(height: WindowChrome.rowHeight)
@@ -255,6 +258,7 @@ struct SheetContent: View {
             case .details: DetailsView()
             case .shortcuts: ShortcutsView()
             case .monitor: MonitorPanel()
+            case .research: ResearchPanel()
             }
         }.buttonStyle(ReferenceButtonStyle()).controlSize(.regular)
     }

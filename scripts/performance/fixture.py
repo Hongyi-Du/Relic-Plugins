@@ -185,6 +185,49 @@ def seed(folder: Path, seed_value: int = 1729, profile: str = "large"):
 
 
 MONITOR_SESSIONS = 650
+RESEARCH_RESULTS = 240
+
+
+def seed_research(store, org: dict, count: int = RESEARCH_RESULTS) -> dict:
+    """A research project in the first organization, for the research workbench the workflows phase opens: results of
+    every kind by six members, refutations with revisions, reviews, a blind round, a call seat with a failed call, an
+    untrusted verifier and a budget reading. Through the kernel's own research tool, like members would."""
+    from relic_core import api, research, research_budget, research_calls
+    oid, members = org["id"], org["members"]
+    lead = "synthetic-secretary-0"
+    actors = {}
+    for member in members[1:7]:
+        actors[member] = "synthetic-research-" + member
+        store.join(actors[member], oid, member)
+
+    def call(actor, op, **a):
+        return api.call(store, "research", dict(a, op=op, actor=actor))
+
+    call(lead, "project", title="合成研究", problem="合成题目：小偶数验证", statement_text="合成原命题：每个不超过 60 的偶数",
+         review={"mode": "blind", "reveal": "leader"},
+         seats={members[1]: {"harness": "codex", "model": "gpt-6-luna", "duties": "合成职责：反例搜索"},
+                members[2]: {"harness": "claude-code", "model": "claude-haiku-5-5", "duties": "合成职责：独立审查"}},
+         verifiers={"lean": {"kind": "lean", "command": ["lean", "{file}"]}},
+         budget={"accounts": {"codex": {"ceiling": 60}}})
+    authors = list(actors.values())
+    for index in range(count):
+        call(authors[index % len(authors)], "submit", kind=("claim", "counterexample", "gap", "candidate")[index % 4],
+             title=f"合成成果 {index + 1}：辅助估计与边界情形", statement="合成命题 " * 12, body="合成证明草稿 " * 60)
+    for index in range(1, count, 6):
+        reviewer = authors[(index + 1) % len(authors)]
+        verdict = ("refute", "accept", "return")[index % 3]
+        call(reviewer, "review", ref=f"F{index}", verdict=verdict, body="合成审查意见：逐行检查了第 2 步")
+        if verdict == "refute":
+            call(authors[(index - 1) % len(authors)], "revise", ref=f"F{index}", statement="修订后的合成命题",
+                 note="合成修订")
+    call(lead, "round", action="open", members=members[1:4], reveal="leader")
+    proj = research.get_project(store, oid)
+    seat = research_calls.seat_config(proj, members[1])
+    failed = research_calls.open_call(store, oid, "main", members[1], seat, 1)
+    research_calls._update(store, oid, failed, status="failed", error="synthetic output token maximum", error_kind="max_output",
+                           recovery={"kind": "split", "why": "合成：下一次只证一个引理"})
+    research_budget.record(store, "codex", "week", 37.5, None, "manual")
+    return {"org": oid, "results": count}
 
 
 def seed_sessions(count: int = MONITOR_SESSIONS, now: float | None = None):
@@ -226,6 +269,7 @@ def main():
     from app import web
     store, fixture = seed(folder, args.seed, args.profile)
     fixture["monitor_sessions"] = seed_sessions()
+    fixture["research"] = seed_research(store, fixture["orgs"][0])
     app, server = web.serve(0, store)
     fixture.update(port=app.port, token=app.token, instance=app.instance, pid=os.getpid(), home=os.environ["RELIC_HOME"],
                    monkey_trigger=str(folder / "monkey-enabled"), idle_trigger=str(folder / "idle-enabled"),

@@ -37,6 +37,13 @@ that others import. See [docs/research.en.md](docs/research.en.md).
   start, an offline Lean example and a desensitized correction case.
   - **模板**：`scripts/relic_template.py` 负责预览、导入、导出、复制和信任；导入不花钱、不运行任何东西，导出按允许清单。
     自带的「哥德巴赫联合攻关」模板有六个角色、中文快速上手、离线 Lean 示例和脱敏纠错案例。
+- **Research workbench in the Relic App** (toolbar, flask; Windows and macOS draw the same elements, checked against
+  one shared fixture): members with where they run, the model asked for and the one that answered (unknown when not
+  said), call states, errors and recovery; results, correction chains, blind rounds, verification and the budget;
+  pause, resume, trust, reveal and the report from there.
+  - **Relic App 里的科研工作台**（工具栏烧瓶按钮；Windows 和 macOS 画同样的元素，用同一份样例核对）：成员跑在哪、要的
+    模型和实际回答的模型（没说就写「未知」）、调用状态、错误和恢复；成果、纠错链、盲审轮次、核验和预算；可以在这里暂停、
+    恢复、信任核验命令、揭晓和写报告。
 
 ## v0.8.2-beta.1 — 2026-12-13
 

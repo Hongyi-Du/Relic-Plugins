@@ -204,7 +204,7 @@ import Combine
     @ObservationIgnored private var previousMessages: [String: String] = [:]
     @ObservationIgnored private var previousCopies: Int?
     enum Sheet: String, Identifiable {
-        case create, member, settings, copies, chart, protocolForm, card, secretary, forward, details, shortcuts, monitor
+        case create, member, settings, copies, chart, protocolForm, card, secretary, forward, details, shortcuts, monitor, research
         var id: String { rawValue }
     }
     init(client: Client? = nil, defaults: UserDefaults = .standard) {
