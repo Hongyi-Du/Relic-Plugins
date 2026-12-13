@@ -1,5 +1,25 @@
 # Validation / 验证记录
 
+## v0.9.0-beta.1 — 2026-12-13
+
+PR #53 on `main` `17d3018` (the release of v0.8.2-beta.1) plus the release commit (guides, changelog, this record).
+Plugin 0.20.0-beta.1: the `research` tool, organization templates with the bundled Goldbach joint campaign template,
+and the research workbench in the native App on Windows and macOS.
+
+| Check | Result |
+| --- | --- |
+| PR #53 Validate and Native apps | Validate (run 49114532620): `scripts/check.py` on windows-2025 with Python 3.11 and 3.13, macos-15 with 3.11, macos-26 with 3.13. Native apps (run 49114532701): WinUI build, tests and unsigned installer; SwiftUI build, tests and app bundle; element contracts; reference parity. Both workbenches are tested against the plan the server's view gives for zh-CN and en-US (`native/fixtures/research-workbench.<lang>.plan.json`). All passed, and again on the merge commit `8be7248` (runs 49115577555 and 49115577662) |
+| Responsiveness, workflows phase | Run 49113827982 on `c43e38c` (the next commit changes only the server's view of the budget, its words and the fixtures), Windows: the large fixture at 100% and the person-shape fixture at 100% and 150%, each opening the research workbench over 240 seeded results among the other dialogs. No UI stall exceeds 250 ms; the worst was 171 ms |
+| Clean-environment acceptance | `scripts/research_acceptance.py` on `c43e38c`, on a Windows computer with its own `RELIC_HOME` and `HOME`: user A imports the Goldbach template, works a project and exports it; user B imports the copy, merged roles and independence warnings included. With simulated members and the real Lean 4.36 toolchain (copied into the run's own folder): 24 steps, 0 failed. Then with a very small number of real one-shot calls (Claude Code with claude-haiku-5-5, Antigravity with gemini-4-hydrogen-low, Codex with gpt-6-luna at low effort): 28 steps, 0 failed; the real reviewers answered `REVIEW F1@1 accept` with their reasons. Simulated and real evidence are recorded apart |
+| Local suite | `scripts/check.py` on `1b3100c` (the head of PR #53) on Windows: passed |
+| Windows native App | Clicked with UI Automation at 150% (DPI 144) on a sandbox store with 240 results: the toolbar button opens the workbench with its seven sections, a result opens its details, trusting a verifier changes its badge, and the budget line is shown |
+| macOS native App | Built and unit-tested in CI only; not yet run on a real Mac. Published as a preview |
+
+本版把科研协作做成 Relic 自带的能力：`research` 工具、组织模板（自带「哥德巴赫联合攻关」）和原生 App 里的科研工作台。CI 两端的
+构建、测试、元素契约和一致性检查都过；Windows 响应速度测试三组配置都过，最长卡顿 171 毫秒。干净环境验收：模拟成员加真实
+Lean 24 项全过；再加极少量真实模型调用 28 项全过，模拟和真实证据分开记。Windows 版在 150% 缩放下用 UI 自动化真点过科研工作台。
+macOS App 只在 CI 里构建和跑过单元测试，还没在真实 Mac 上运行过。
+
 ## v0.8.2-beta.1 — 2026-12-13
 
 PR #50 on `main` `8887295` (the release of v0.8.1-beta.1) plus the release commit (guides, changelog, this record).

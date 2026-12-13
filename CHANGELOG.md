@@ -1,12 +1,15 @@
 # Changelog / 更新记录
 
-## v0.9.0-beta.1 — not released yet
+## v0.9.0-beta.1 — 2026-12-13
 
 Plugin **0.20.0-beta.1**. Research collaboration becomes part of Relic, and an organization can be saved as a template
-that others import. See [docs/research.en.md](docs/research.en.md).
+that others import. See [docs/research.en.md](docs/research.en.md). Upgrade as for v0.8.0 (below): the research
+tables are added to the store the first time they are used, and earlier versions leave them alone. Codex asks you to
+trust Relic's hooks again for the new version (in the Codex app: Plugins, Relic, Trust all).
 
 插件 **0.20.0-beta.1**。科研协作成为 Relic 自带的能力；组织可以存成模板，别人直接导入。见
-[docs/research.zh-CN.md](docs/research.zh-CN.md)。
+[docs/research.zh-CN.md](docs/research.zh-CN.md)。升级方法和 v0.8.0 相同（见下）：科研用的表第一次用到时才加进数据库，
+旧版本不碰它们。Codex 会要求你为新版本重新信任 Relic 的钩子（Codex 桌面版：插件 → Relic → 全部信任）。
 
 - **The `research` tool.** Results with versions, scope, evidence, files and their source; the graph of how they
   relate (depends, cites, revises, refutes, verifies, adopts); re-review of everything built on a result that was
