@@ -165,3 +165,78 @@ def all_sessions(codex_home=None, claude_home=None, include_archived=False):
         except (OSError, sqlite3.Error, RuntimeError) as error:  # desktop.DesktopError is a RuntimeError
             problems.append("%s: %s" % (name, error))
     return sorted(found, key=lambda s: s["updated"], reverse=True), problems
+
+
+# ---------------- how a session that takes a seat by itself is woken ----------------
+
+def _projects():
+    """Claude Code's transcripts folder, in the form that reads paths past 260 characters on Windows."""
+    root = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    return Path("\\\\?\\" + str(root.resolve())) if os.name == "nt" and root.is_dir() else root
+
+
+def _claude_app(session, window=262144):
+    """(entrypoint, folder) a Claude Code session's transcript names last (a session resumed in another app writes that
+    one from then on); from its start when the end holds one long entry."""
+    path = next(iter(_projects().glob("*/%s.jsonl" % session)), None)
+    entry_point = folder = ""
+    for at in (max(0, path.stat().st_size - window), 0) if path else ():
+        with path.open("rb") as handle:
+            handle.seek(at)
+            lines = handle.read(window).decode("utf-8", "replace").splitlines()
+        for line in lines:
+            if '"entrypoint"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:  # cut off at the edge of the window
+                continue
+            if isinstance(entry, dict) and entry.get("entrypoint") and not entry.get("isSidechain"):
+                entry_point, folder = entry["entrypoint"], entry.get("cwd") or folder
+        if entry_point:
+            break
+    return entry_point, folder
+
+
+def _codex_app(actor):
+    """(originator, folder) of a Codex thread, from the first line of its rollout file."""
+    from . import trajectory
+    _, _, path = trajectory.locate(actor)
+    if path is None:
+        return "", ""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        try:
+            meta = json.loads(handle.readline())
+        except ValueError:
+            return "", ""
+    payload = (meta.get("payload") if isinstance(meta, dict) else None) or {}
+    return str(payload.get("originator") or ""), _clean_path(payload.get("cwd"))
+
+
+def start_config(actor):
+    """The start settings of a session that takes a seat by itself while it runs in a desktop app where Relic can
+    give it a message: an Antigravity conversation, a chat of the Codex desktop app, a session of the Claude desktop
+    app. None for a session in a terminal (a second process would write its transcript behind the open one), for a
+    subagent (its session drives it), and when nothing on this computer says where it runs: such a seat reads its
+    messages itself until the person sets on its card where it runs.
+
+    Until 2026-12-12 only the Relic App set these: an Antigravity conversation that had joined with the join tool
+    never woke, a message of the person's GPT chat waited three hours for it, and nobody was told."""
+    from . import runner
+    actor = str(actor or "")
+    if actor.startswith("antigravity:"):
+        return runner.default_config("antigravity")
+    if not actor or "/" in actor:
+        return None
+    if actor.startswith("codex:"):
+        app, folder = _codex_app(actor)
+        harness, desktop = "codex", app.lower() == "codex desktop"
+    elif ":" in actor:  # a chat member, or a harness the Relic App runs
+        return None
+    else:
+        app, folder = _claude_app(actor)
+        harness, desktop = "claude-code", app == "claude-desktop"
+    if not desktop:
+        return None
+    config = dict(runner.default_config(harness), surface="gui")
+    return dict(config, folder=folder) if folder else config

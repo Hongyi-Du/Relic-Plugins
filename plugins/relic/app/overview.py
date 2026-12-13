@@ -21,7 +21,7 @@ import threading
 import time
 
 from relic_core import i18n, monitor, runner, wake
-from relic_core.store import kind_of
+from relic_core.store import carrier_config, kind_of
 
 from . import naming, views
 
@@ -252,7 +252,8 @@ def _configs(orgs, mains):
             main = mains.get(seat["carrier"])
             others = sorted(held.get(seat["carrier"], []), key=lambda place: (place[0]["id"], place[1]) != main)
             out[(org["id"], name)] = next(((place["members"][member].get("config") or {}) for place, member in others
-                                           if place["id"] != org["id"] and place["members"][member].get("config")), {})
+                                           if place["id"] != org["id"] and place["members"][member].get("config")),
+                                          carrier_config(seat["carrier"]))
     return out
 
 
