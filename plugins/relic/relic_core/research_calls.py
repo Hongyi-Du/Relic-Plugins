@@ -186,8 +186,55 @@ RULES = """Rules of this call:
 - Cite earlier results by version (F3@2). Do not redo what was refuted or failed (see the memory below) unless you
   say what is different now.
 - First line: FULL_CANDIDATE if you believe the whole statement is proven or refuted (then give the complete material
-  for an independent check); BLOCKED followed by the missing input if you cannot make real progress; otherwise a
-  one-line title of your result."""
+  for an independent check); BLOCKED followed by the missing input if you cannot make real progress; REVIEW F3@2
+  accept|return|refute|comment when you judge one result of others below (then what you checked, step by step, and
+  for refute the counterexample or the step that fails); otherwise a one-line title of your result."""
+
+REVIEW_ITEMS = 3      # results of others put in front of a call, at most
+REVIEW_CHARS = 4000   # of each one's text and text files
+TEXT_FILES = (".lean", ".md", ".txt", ".tex", ".py", ".json", ".toml")
+
+
+def review_material(store, org, project, member):
+    """The newest results of others this member has not judged yet (full-proof candidates and re-reviews first), with
+    their text and text files as this member may read them, sealed ones of others left out: a call cannot open files,
+    so what it is to check comes with it."""
+    listing = research.items(store, org, member, {"project": project, "limit": 200})["items"]
+
+    def open_for_me(i):
+        if member in (i["author"], i["owner"]) or i["state"] in ("refuted", "withdrawn", "superseded"):
+            return False
+        return i["state"] == "submitted" or bool((i["flags"] or {}).get("rereview"))
+
+    todo = sorted((i for i in listing if open_for_me(i)),
+                  key=lambda i: (i["kind"] != "candidate", not (i["flags"] or {}).get("rereview")))
+    parts = []
+    for i in todo:
+        if len(parts) >= REVIEW_ITEMS:
+            break
+        detail = research.read(store, org, member, {"ref": i["ref"]})
+        if any(r["reviewer"] == member and r["target"] == i["ref"] for r in detail["reviews"]):
+            continue  # judged this version already
+        text = ["%s  %s  (%s by %s; %s; level %s)" % (i["ref"], i["title"], i["kind"], i["author"], i["state"],
+                                                       i["level"])]
+        for key in ("statement", "scope", "body", "gaps"):
+            if detail.get(key):
+                text.append("%s: %s" % (key.capitalize(), detail[key] if isinstance(detail[key], str)
+                                        else json.dumps(detail[key], ensure_ascii=False)))
+        for f in detail.get("files") or []:
+            path = f.get("path") if isinstance(f, dict) else f
+            if not path or Path(path).suffix.lower() not in TEXT_FILES:
+                continue
+            try:
+                content = Path(path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            text.append("File %s:\n%s" % (Path(path).name, content[:REVIEW_CHARS]))
+        parts.append("\n".join(text)[:REVIEW_CHARS])
+    if not parts:
+        return ""
+    return ("Results of others you have not judged yet (cite them by version; judge one with a REVIEW first line):"
+            "\n\n" + "\n\n---\n\n".join(parts))
 
 
 def prompt_for(store, org, project, member, seat, iteration, mode="normal", subtask=""):
@@ -207,6 +254,7 @@ def prompt_for(store, org, project, member, seat, iteration, mode="normal", subt
         parts.append("This call's task: " + subtask)
     parts.append(RULES.format(chars=chars))
     parts.append(research.brief(store, org, member, {"project": project})["text"])
+    parts.append(review_material(store, org, project, member))
     own = [c for c in calls(store, org["id"], project, member, limit=6) if c["status"] == "returned" and c["answer_path"]]
     for c in own[:2]:
         try:
@@ -222,7 +270,9 @@ def prompt_for(store, org, project, member, seat, iteration, mode="normal", subt
 SCRUB = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
          "CLAUDE_CODE_USE_VERTEX", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "GEMINI_API_KEY",
          "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "RELIC_ACTOR",
-         "RELIC_SESSION", "RELIC_SESSION_ID", "RELIC_SEAT", "RELIC_SEAT_TOKEN", "CODEX_THREAD_ID")
+         "RELIC_SESSION", "RELIC_SESSION_ID", "RELIC_SEAT", "RELIC_SEAT_TOKEN", "CODEX_THREAD_ID",
+         # a call is never a seat: with these, the client's own Relic hooks would join the session to one
+         "RELIC_ORG", "RELIC_MEMBER", "RELIC_ROLE", "RELIC_HARNESS")
 # Whole families: keys, base URLs, custom headers and model overrides (ANTHROPIC_MODEL would replace the model asked for;
 # a base URL routes the call through a paid proxy: 2026-12-13, a first call failed with 预扣费额度失败 that way).
 SCRUB_FAMILIES = ("ANTHROPIC_", "OPENAI_", "AWS_", "VERTEX_", "AZURE_OPENAI")
@@ -318,11 +368,18 @@ def parse_output(harness, path):
             elif kind in ("turn.failed", "error"):
                 out["error"] = ((e.get("error") or {}).get("message") if isinstance(e.get("error"), dict)
                                 else e.get("message")) or json.dumps(e)[:500]
-        else:  # antigravity: the final object carries the answer
-            if "response" in e or "status" in e:
+        else:  # antigravity: the final object carries the answer. agy 1.5 wraps each event as {"event": k, k: {...}}
+            wrapped = e.get("event")
+            body = e.get(wrapped) if isinstance(e.get(wrapped), dict) else {}
+            if wrapped == "result" and body:
+                final = body
+            elif wrapped is None and ("response" in e or "status" in e):
                 final = e
-            if e.get("conversation_id"):
-                out["session"] = e.get("conversation_id")
+            elif wrapped == "error":
+                out["error"] = str(body.get("message") or e.get("message") or json.dumps(e)[:500])
+            session = e.get("conversation_id") or body.get("conversation_id")
+            if session:
+                out["session"] = session
     if final and harness in ("claude-code", "fake"):
         out["text"] = str(final.get("result") or "") if not final.get("is_error") else ""
         out["usage"] = final.get("usage") or {}
@@ -336,7 +393,7 @@ def parse_output(harness, path):
         out["session"] = final.get("conversation_id") or out["session"]
         out["usage"] = final.get("usage") or {}
         if str(final.get("status") or "").upper() not in ("SUCCESS", ""):
-            out["error"] = str(final.get("response") or final.get("status"))
+            out["error"] = str(final.get("error") or final.get("response") or final.get("status"))
         else:
             out["text"] = str(final.get("response") or "")
     out["error_kind"] = error_kind(out["error"], final) if out["error"] else ""
@@ -635,10 +692,22 @@ def recovery_for(kind, error):
 LEAN_BLOCK = re.compile(r"```lean4?\s*\n(.*?)```", re.S)
 
 
+REVIEW_LINE = re.compile(r"^\W*REVIEW\s*[:：]?\s*(F\d+(?:@\d+)?)\s*[:：,，]?\s*(accept|return|refute|comment)\b", re.I)
+
+
 def record_answer(store, org, project, member, c, text, base):
-    """A returned answer becomes the member's result: FULL_CANDIDATE a candidate, BLOCKED an open gap, anything else
-    a claim; its Lean code blocks are kept in a file for verifiers."""
+    """A returned answer becomes the member's result: FULL_CANDIDATE a candidate, BLOCKED an open gap, REVIEW a review
+    of another member's result, anything else a claim; its Lean code blocks are kept in a file for verifiers."""
     first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    judged = REVIEW_LINE.match(first)
+    if judged:
+        rest = text.strip().split("\n", 1)[1].strip() if "\n" in text.strip() else ""
+        try:
+            out = research.review(store, org, member, {"ref": judged.group(1), "verdict": judged.group(2).lower(),
+                                                       "body": rest or first, "evidence": [c["answer_path"]]})
+            return {"ref": out["review"], "review": out["review"], "target": out["target"]}
+        except OrgError as error:  # not a review it may make: the answer stays a result of its own
+            text = "%s\n\n(%s)" % (text, error)
     kind, title = "claim", first.lstrip("#*- ").strip()
     if first.upper().startswith("FULL_CANDIDATE"):
         kind, title = "candidate", first[len("FULL_CANDIDATE"):].strip(" :：-") or "full-proof candidate"
