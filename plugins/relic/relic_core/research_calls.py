@@ -202,9 +202,10 @@ def review_material(store, org, project, member):
     listing = research.items(store, org, member, {"project": project, "limit": 200})["items"]
 
     def open_for_me(i):
-        if member in (i["author"], i["owner"]) or i["state"] in ("refuted", "withdrawn", "superseded"):
+        if member in (i["author"], i["owner"]) or i["state"] in ("refuted", "withdrawn", "superseded", "returned"):
             return False
-        return i["state"] == "submitted" or bool((i["flags"] or {}).get("rereview"))
+        # a full-proof candidate wants every independent check it can get, after one reviewer accepted it too
+        return i["state"] == "submitted" or i["kind"] == "candidate" or bool((i["flags"] or {}).get("rereview"))
 
     todo = sorted((i for i in listing if open_for_me(i)),
                   key=lambda i: (i["kind"] != "candidate", not (i["flags"] or {}).get("rereview")))

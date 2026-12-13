@@ -196,6 +196,16 @@ class Calls(unittest.TestCase):
         self.assertNotIn("Whole proof", self.prompts()[-1]["prompt"].split("Results of others")[-1]
                          if "Results of others" in self.prompts()[-1]["prompt"] else "")
 
+    def test_a_candidate_one_reviewer_accepted_still_goes_to_the_others(self):
+        self.store.join("s-third", self.oid, "third")
+        self.r("s-third", "submit", kind="candidate", title="Whole proof", statement="all N", body="the full argument")
+        self.r(LEAD, "review", ref="F1", verdict="accept", body="checked every step")
+        self.plan({"kind": "ok", "text": "REVIEW F1@1 accept\nre-did step 2 by hand"})
+        self.run_once()
+        self.assertIn("the full argument", self.prompts()[0]["prompt"])
+        reviews = research.read(self.store, self.store.get(self.oid), LEAD, {"ref": "F1"})["reviews"]
+        self.assertEqual([(r["reviewer"], r["verdict"]) for r in reviews], [("lead", "accept"), ("prover", "accept")])
+
     def test_blocked_becomes_an_open_gap(self):
         self.plan({"kind": "ok", "text": "BLOCKED: need the sieve bound for squares\n..."})
         out = self.run_once()
