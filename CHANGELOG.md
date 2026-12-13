@@ -1,5 +1,14 @@
 # Changelog / 更新记录
 
+## Unreleased
+
+- The installer's last lines name the current Codex too: when Codex has not approved Relic's hooks, it says to
+  open the Relic plugin under Plugins in the Codex app and choose Trust all (or trust them in Settings, Hooks), and
+  to run `/hooks` in the Codex CLI. It said `/hooks` alone, which the Codex app's chat box no longer takes.
+  - 安装器最后的提示也改成新版 Codex 的位置：Codex 还没信任 Relic 的钩子时，提示在 Codex 桌面版的「插件」里打开
+    Relic 点「全部信任」（或在「设置 → Hooks」里信任），命令行版 Codex 输 `/hooks`。原来只写了 `/hooks`，桌面版
+    聊天框已经不认这个命令。
+
 ## v0.9.1-beta.1 — 2026-12-14
 
 Plugin **0.20.1-beta.1**. An agent given the Goldbach template's quick start can now do all of it from a terminal,
