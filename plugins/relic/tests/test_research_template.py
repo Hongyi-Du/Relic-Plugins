@@ -1,0 +1,235 @@
+"""Organization templates: the bundled Goldbach template validates, a preview writes, runs and spends nothing,
+import creates a new organization only (never another one's tasks or sessions), export carries an allow-list and
+nothing private, and a copy to a second clean user leaves the first user's data as it was."""
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from relic_core import api, research, research_calls, research_report, research_verify, template  # noqa: E402
+from relic_core.store import HUMAN, OrgError, Store  # noqa: E402
+
+GOLDBACH = ROOT / "templates" / "goldbach-campaign"
+TARGET = (GOLDBACH / "examples" / "offline" / "target.lean").read_text(encoding="utf-8")
+
+
+def answers(workspace, **extra):
+    base = json.loads((GOLDBACH / "examples" / "offline" / "answers.json").read_text(encoding="utf-8"))
+    base.update(statement_lean=TARGET, workspace=str(workspace), lean_project="")
+    base.update(extra)
+    return base
+
+
+def tree_digest(folder):
+    h = hashlib.sha256()
+    for path in sorted(Path(folder).rglob("*")):
+        if path.is_file() and path.suffix not in (".log",) and "runs" not in path.parts:
+            h.update(str(path.relative_to(folder)).encode() + path.read_bytes())
+    return h.hexdigest()
+
+
+class TemplateBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.saved = dict(os.environ)
+        self.home = Path(self.tmp.name) / "user-a"
+        os.environ["RELIC_HOME"] = str(self.home / "relic")
+        os.environ["RELIC_LANG"] = "zh-CN"
+        os.environ["RELIC_RESEARCH_INLINE"] = "1"
+        self.store = Store()
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.saved)
+        self.tmp.cleanup()
+
+
+class Bundled(TemplateBase):
+    def test_the_goldbach_template_is_bundled_and_clean(self):
+        found = {t["id"]: t for t in template.bundled()}
+        self.assertIn("goldbach-campaign", found)
+        manifest, files = template.load(GOLDBACH)
+        problems, warnings = template.validate(manifest, files)
+        self.assertEqual(problems, [])
+        roles = {r["key"] for r in manifest["roles"]}
+        self.assertEqual(roles, {"lead", "prover", "skeptic", "reviewer", "lean", "recorder"})
+        self.assertIn("README.zh-CN.md", files)
+
+    def test_a_preview_writes_runs_and_spends_nothing(self):
+        before = tree_digest(self.home) if self.home.exists() else ""
+        with mock.patch("relic_core.runner.start_turn") as turn, mock.patch("subprocess.Popen") as popen:
+            p = template.preview(GOLDBACH, answers(Path(self.tmp.name) / "ws"))
+        turn.assert_not_called()
+        popen.assert_not_called()
+        self.assertEqual(self.store.list_orgs(), [])
+        self.assertFalse((Path(self.tmp.name) / "ws").exists())
+        self.assertEqual(before, tree_digest(self.home) if self.home.exists() and before else before)
+        self.assertEqual(p["problems"], [])
+        self.assertEqual(p["missing"], [])
+        self.assertTrue(all(v["trusted"] is False for v in p["verifiers"]))
+        self.assertIn("nothing", p["spends"])
+        self.assertTrue(any(d["what"] == "lean" for d in p["dependencies"]))
+        members = {s["member"]: s for s in p["seats"]}
+        self.assertEqual(members["lead"]["roles"], ["lead", "lean", "recorder"])  # merged by same_as
+
+    def test_merging_roles_or_sharing_a_model_says_where_review_is_not_independent(self):
+        merged = answers(Path(self.tmp.name) / "ws", seats={
+            "lead": {"harness": "claude-code", "mode": "session"}, "prover": {"harness": "claude-code", "model": "m1"},
+            "skeptic": {"same_as": "prover"}, "reviewer": {"harness": "codex", "model": "m1"},
+            "lean": {"same_as": "lead"}, "recorder": {"same_as": "lead"}})
+        warnings = template.preview(GOLDBACH, merged)["warnings"]
+        self.assertTrue(any("skeptic and prover are held by one seat" in w for w in warnings), warnings)
+        self.assertTrue(any("reviewer and prover run on the same model" in w for w in warnings), warnings)
+
+    def test_missing_answers_and_credentials_are_refused(self):
+        p = template.preview(GOLDBACH, {})
+        self.assertIn("workspace", p["missing"])
+        with self.assertRaisesRegex(OrgError, "questions"):
+            template.import_template(self.store, GOLDBACH, {"problem": "x"})
+        bad = answers(Path(self.tmp.name) / "ws", problem="api_key = sk-TESTabcdefghijklmnopqrstuv")
+        with self.assertRaisesRegex(OrgError, "credential"):
+            template.import_template(self.store, GOLDBACH, bad)
+
+
+class Import(TemplateBase):
+    def test_import_creates_one_new_organization_and_starts_nothing(self):
+        other = self.store.create("someone", "Other team", "their work", "boss")["id"]
+        self.store.work("someone", "task", {"title": "their task"})
+        other_before = json.dumps(self.store.get(other), sort_keys=True)
+        ws = Path(self.tmp.name) / "ws"
+        with mock.patch("relic_core.runner.start_turn") as turn:
+            made = template.import_template(self.store, GOLDBACH, answers(ws))
+        turn.assert_not_called()
+        self.assertEqual(json.dumps(self.store.get(other), sort_keys=True), other_before)
+        org = self.store.get(made["org_id"])
+        self.assertEqual(org["name"], "小偶数的哥德巴赫验证（离线示例） 联合攻关")
+        self.assertEqual(org["leader"], "lead")
+        self.assertTrue(all(seat["carrier"] is None for seat in org["members"].values()))  # no session started
+        self.assertEqual(set(org["members"]), {"lead", "prover", "skeptic", "reviewer"})
+        self.assertEqual(len([p for p in org["protocols"].values() if p["status"] == "active"]), 6)
+        self.assertIn("60 以内每个不小于 4 的偶数", org["documents"]["项目章程"]["body"])
+        self.assertTrue(all(t["status"] == "open" and t["owner"] in org["members"] for t in org["tasks"].values()))
+        self.assertEqual(org["template"]["id"], "goldbach-campaign")
+        proj = research.get_project(self.store, made["org_id"])
+        self.assertEqual(proj["statement"]["lean"], TARGET)
+        self.assertEqual(proj["review"]["mode"], "blind")
+        self.assertFalse(any(research_verify.is_trusted(v) for v in proj["verifiers"].values()))
+        self.assertEqual(set(proj["seats"]), {"prover", "skeptic", "reviewer"})  # the call seats
+        self.assertEqual(proj["budget"]["accounts"]["claude"]["allow"], 2)
+        self.assertTrue(all((ws / m).is_dir() for m in org["members"]))  # one folder per seat, apart
+        self.assertEqual(research_calls.calls(self.store, made["org_id"]), [])
+
+    def test_the_person_may_trust_the_commands_at_import_after_reading_them(self):
+        made = template.import_template(self.store, GOLDBACH, answers(Path(self.tmp.name) / "ws"),
+                                        trust_verifiers=True)
+        self.assertEqual(sorted(made["verifiers_trusted"]), ["lean", "lean-core"])
+        proj = research.get_project(self.store, made["org_id"])
+        self.assertTrue(research_verify.is_trusted(proj["verifiers"]["lean-core"]))
+        with self.assertRaises(OrgError):
+            template.import_template(self.store, GOLDBACH, answers(Path(self.tmp.name) / "ws2"), by="lead",
+                                     trust_verifiers=True) and None
+            research_verify.trust(self.store, made["org_id"], "main", "lean", by="lead")
+
+
+class Packages(TemplateBase):
+    def test_a_package_with_private_things_or_programs_is_refused(self):
+        manifest, files = template.load(GOLDBACH)
+        for change, expected in (
+                (lambda m: m["organization"].update(purpose="see S:/Codex/Projects/secret"), "local path"),
+                (lambda m: m["organization"].update(purpose="password: correct-horse-battery-staple"), "credential"),
+                (lambda m: m["organization"].update(purpose="ask org_0edc86"), "organization id"),
+                (lambda m: m.update(sessions=["x"]), "unknown field"),
+                (lambda m: m["project"]["verifiers"]["lean"].update(trusted={"by": "human"}), "arrives trusted")):
+            m = json.loads(json.dumps(manifest))
+            change(m)
+            problems, _ = template.validate(m, files)
+            self.assertTrue(any(expected in p for p in problems), (expected, problems))
+        problems, _ = template.validate(manifest, dict(files, **{"tools/run.ps1": b"rm -r"}))
+        self.assertTrue(any("run.ps1" in p for p in problems))
+
+    def test_a_zip_package_loads_and_a_path_outside_it_is_refused(self):
+        z = Path(self.tmp.name) / "t.zip"
+        with zipfile.ZipFile(z, "w") as out:
+            for path in GOLDBACH.rglob("*"):
+                if path.is_file():
+                    out.write(path, "goldbach-campaign/" + path.relative_to(GOLDBACH).as_posix())
+        manifest, files = template.load(z)
+        self.assertEqual(manifest["id"], "goldbach-campaign")
+        evil = Path(self.tmp.name) / "evil.zip"
+        with zipfile.ZipFile(evil, "w") as out:
+            out.writestr("../outside.txt", "x")
+            out.writestr("template.json", "{}")
+        with self.assertRaisesRegex(OrgError, "outside"):
+            template.load(evil)
+
+    def test_export_carries_the_structure_and_nothing_private(self):
+        made = template.import_template(self.store, GOLDBACH, answers(Path(self.tmp.name) / "ws"))
+        oid = made["org_id"]
+        self.store.join("session-uuid-1", oid, "lead")
+        api.call(self.store, "research", {"op": "submit", "actor": "session-uuid-1", "title": "private result",
+                                          "statement": "our unpublished lemma"})
+        out = template.export(self.store, oid, Path(self.tmp.name) / "exported", documents=["工作手册"])
+        manifest, files = template.load(out["path"])
+        text = json.dumps(manifest, ensure_ascii=False)
+        for private in ("session-uuid-1", oid, "our unpublished lemma", str(Path(self.tmp.name)), "carrier",
+                        "seat_token", "baseline", "小偶数的哥德巴赫验证"):
+            self.assertNotIn(private, text)
+        self.assertEqual(manifest["tasks"], [])
+        self.assertEqual(manifest["project"]["verifiers"]["lean"]["cwd"], "{lean_project}")
+        self.assertEqual(template.validate(manifest, files)[0], [])
+        self.store.work("session-uuid-1", "purpose", {"purpose": "data in C:/Users/someone/private", "reason": "t"})
+        template.export(self.store, oid, Path(self.tmp.name) / "plain")  # the purpose stays home by default
+        with self.assertRaisesRegex(OrgError, "Export stopped"):
+            template.export(self.store, oid, Path(self.tmp.name) / "again", keep_purpose=True)
+        scrubbed = template.export(self.store, oid, Path(self.tmp.name) / "scrubbed", scrub=True, keep_purpose=True)
+        self.assertNotIn("C:/Users", (Path(scrubbed["path"]) / "template.json").read_text(encoding="utf-8"))
+
+    def test_a_copy_for_a_second_clean_user_leaves_the_first_users_data_untouched(self):
+        made = template.import_template(self.store, GOLDBACH, answers(Path(self.tmp.name) / "ws-a"))
+        package = Path(self.tmp.name) / "shared" / "package.zip"
+        template.export(self.store, made["org_id"], package, documents=["项目章程", "工作手册"])
+        first_user = tree_digest(self.home)
+        os.environ["RELIC_HOME"] = str(Path(self.tmp.name) / "user-b" / "relic")
+        second = Store()
+        self.assertEqual(second.list_orgs(), [])
+        copied = template.import_template(second, package, answers(Path(self.tmp.name) / "ws-b", problem="另一道题"))
+        self.assertEqual(tree_digest(self.home), first_user)  # nothing written to the first user
+        b_text = (Path(self.tmp.name) / "user-b" / "relic" / "relic.sqlite3").read_bytes()
+        self.assertNotIn(made["org_id"].encode(), b_text)
+        self.assertNotIn(str(Path(self.tmp.name) / "ws-a").encode(), b_text)
+        self.assertEqual(second.get(copied["org_id"])["name"], "另一道题")
+
+
+class Report(TemplateBase):
+    def test_the_report_names_what_holds_how_errors_were_corrected_and_what_it_cost(self):
+        oid = self.store.create("a", "Lab", "x", "lead")["id"]
+        self.store.join("b", oid, "prover")
+        self.store.join("c", oid, "reviewer")
+        call = lambda actor, op, **a: api.call(self.store, "research", dict(a, op=op, actor=actor))  # noqa: E731
+        call("b", "submit", title="Over-broad bound", statement="for all N")
+        call("c", "submit", kind="counterexample", title="N = 3", statement="4 > 3")
+        call("c", "review", ref="F1", verdict="refute", counterexample="F2", body="fails at N = 3")
+        call("b", "submit", title="Corrected bound", statement="for all N, 8 log N", revises="F1")
+        call("a", "verify", ref="F3", verifier="external", evidence=["https://example.org/ok"], note="confirmed")
+        call("a", "adopt", ref="F3", into="project")
+        out = research_report.write(self.store, self.store.get(oid))
+        text = Path(out["report"]).read_text(encoding="utf-8")
+        for expected in ("研究报告", "已验证的成果及其采用", "Corrected bound", "外部平台确认", "纠错链", "F1@1",
+                         "被反驳", "reviewer 反驳", "F3@1", "资源（含管理开销）"):
+            self.assertIn(expected, text)
+        data = json.loads(Path(out["export"]).read_text(encoding="utf-8"))
+        self.assertEqual(len(data["items"]), 3)
+        self.assertEqual(data["chains"][0]["original"]["ref"], "F1@1")
+        self.assertEqual(data["chains"][0]["revisions"][0]["ref"], "F3@1")
+
+
+if __name__ == "__main__":
+    unittest.main()

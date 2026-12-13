@@ -772,6 +772,13 @@ def _drive_busy(store, keys, everything, now, stillness, tools):
         if seat.get("carrier") and seat.get("harness") == "claude-code" and desktop_hold(
                 store, seat, store.seat_config(org_id, member, org)):
             return "%s owes a Desktop request its Stop" % member
+    try:  # a seat that runs as research calls works while its runner or a call of it is alive
+        from . import research_calls
+        busy_seat = research_calls.active(store, sorted({k[0] for k in keys}))
+    except Exception:
+        busy_seat = None
+    if busy_seat:
+        return "%s runs research calls" % busy_seat
     return None
 
 
