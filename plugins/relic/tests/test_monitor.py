@@ -152,6 +152,32 @@ class Usage(Base):
         self.assertEqual((other["tokens"]["hour"]["total"], other["tokens"]["five_hours"]["total"]), (122, 244))
         self.assertEqual(snap["totals"]["claude"]["five_hours"], 244)
 
+    def test_the_live_view_names_a_bounded_list_and_counts_the_rest(self):
+        # 2026-12-13: 606 sessions without a seat had used tokens in a day; the Windows App drew a row for each and
+        # stopped answering. The view names every working or stopped session and the busiest of the rest.
+        quiet = ["%08d-2222-4333-8444-555555555555" % i for i in range(monitor.OTHERS_SHOWN + 15)]
+        for index, session in enumerate(quiet):
+            path = self.transcript(session=session, lines=[claude_usage("m%d" % index, self.now - 3000 - index,
+                                                                         fresh=index + 1, read=0, write=0, out=0)])
+            os.utime(path, (self.now - 1800, self.now - 1800))  # idle
+        busy = self.transcript(session=OTHER, lines=[claude_usage("w", self.now - 30, fresh=1, read=0, write=0, out=0)])
+        os.utime(busy, (self.now - 10, self.now - 10))  # working, and the quietest by tokens
+        stopped = quiet[0]  # the smallest of the idle ones: named all the same, so that Resume reaches it
+        monitor.stop(self.store, stopped)
+        snap = monitor.snapshot(self.store, self.now)
+        named = [a["key"] for a in snap["others"]]
+        self.assertEqual(len(named), monitor.OTHERS_SHOWN)
+        self.assertIn(OTHER, named)
+        self.assertIn(stopped, named)
+        idle = sorted(quiet[1:], key=lambda s: -(quiet.index(s) + 1))  # the most tokens first
+        self.assertEqual(set(named) - {OTHER, stopped}, set(idle[:monitor.OTHERS_SHOWN - 2]))
+        hidden = idle[monitor.OTHERS_SHOWN - 2:]
+        self.assertEqual(snap["others_hidden"], {"count": len(hidden), "day": sum(quiet.index(s) + 1 for s in hidden)})
+        self.assertIsNone(snap["agents_hidden"])
+        everyone = sum(range(1, len(quiet) + 1)) + 1  # the totals still count every session
+        self.assertEqual(snap["totals"]["claude"]["day"], everyone)
+        self.assertEqual(snap["totals"]["claude"]["working"], 1)
+
     def test_codex_sessions_count_fresh_and_cached_input_and_report_the_plan(self):
         limits = {"primary": {"used_percent": 38.0, "window_minutes": 10080, "resets_at": 1794199750}, "plan_type": "pro"}
         self.rollout([json.dumps({"timestamp": iso(self.now - 900), "type": "session_meta", "payload": {"id": THREAD, "cwd": "S:/work/mod"}}),

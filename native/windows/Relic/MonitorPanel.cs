@@ -67,6 +67,7 @@ public sealed partial class MainWindow
         }
         var panel = new StackPanel { Spacing = 18 };
         monitorLive = new StackPanel { Spacing = 10 };
+        monitorShown.Clear();
         monitorUsage = new StackPanel { Spacing = 10 };
         panel.Children.Add(monitorLive);
         panel.Children.Add(monitorUsage);
@@ -103,38 +104,107 @@ public sealed partial class MainWindow
     }
 
     // ---------------- who is working ----------------
+    // The live part is a list of items, each with a key that holds everything it draws and a way to build it. A
+    // refresh (every 5 s while the panel is open) keeps every item whose key did not change, and builds the changed
+    // ones a few per dispatcher turn, so that no turn holds the UI thread for long. 2026-12-13: the person's computer
+    // had 642 sessions to list; drawing every row at once, and again every 5 s, kept the window from answering.
+    private readonly record struct MonitorItem(string Key, Func<UIElement> Build);
+    private readonly List<string> monitorShown = new();
+    private int monitorDraw, monitorDrawn;  // the latest draw, and the latest one whose every item is built
+    // At most this many rows by name; the server names fewer (relic_core/monitor.py), an older one may send them all.
+    private const int MonitorAgentsShown = 40, MonitorOthersShown = 20, MonitorBuildsPerTurn = 6;
+
     private void DrawMonitor()
     {
         var live = monitorLive;
         if (live == null) return;
-        live.Children.Clear();
-        live.Children.Add(Quiet(T("mon.intro"), 12.5));
-        var totals = monitorData["totals"];
-        var cards = new Grid { ColumnSpacing = 12 };
-        cards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        cards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        var claude = MonitorTotal("Claude", totals?["claude"], null);
-        var codex = MonitorTotal("Codex", totals?["codex"], monitorData["plans"]?["codex"]);
-        Grid.SetColumn(codex, 1);
-        cards.Children.Add(claude); cards.Children.Add(codex);
-        live.Children.Add(cards);
-        var agents = monitorData.Rows("agents"); var others = monitorData.Rows("others");
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var armed = Environment.TickCount64 - stopAllArmedAt < 4000;
-        actions.Children.Add(Button(T(armed ? "mon.stop_all_sure" : "mon.stop_all"), MonitorStopAll));
-        if (monitorData["stopped_all"] is JsonObject || agents.Concat(others).Any(agent => agent?["stopped"] is JsonObject))
-            actions.Children.Add(Button(T("mon.resume_all"), MonitorResumeAll));
-        live.Children.Add(actions);
-        live.Children.Add(Heading(T("mon.relic_agents"), 14));
-        if (agents.Count == 0) live.Children.Add(Quiet(T("mon.no_agents")));
-        foreach (var agent in agents) live.Children.Add(MonitorRow(agent));
-        if (others.Count > 0)
+        var items = MonitorItems();
+        var draw = ++monitorDraw;
+        void Step(int from)
         {
-            live.Children.Add(Heading(T("mon.other_sessions"), 14));
-            live.Children.Add(Quiet(T("mon.other_hint")));
-            foreach (var agent in others) live.Children.Add(MonitorRow(agent));
+            if (draw != monitorDraw || monitorLive != live) return;  // a newer draw, or the panel closed
+            var built = 0; var i = from;
+            for (; i < items.Count && built < MonitorBuildsPerTurn; i++)
+            {
+                if (i < monitorShown.Count && i < live.Children.Count && monitorShown[i] == items[i].Key) continue;
+                var element = items[i].Build();
+                if (i < live.Children.Count) live.Children[i] = element; else live.Children.Add(element);
+                if (i < monitorShown.Count) monitorShown[i] = items[i].Key; else monitorShown.Add(items[i].Key);
+                built++;
+            }
+            if (i < items.Count)
+            {
+                var next = i;
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Step(next));
+                return;
+            }
+            while (live.Children.Count > items.Count) live.Children.RemoveAt(live.Children.Count - 1);
+            if (monitorShown.Count > items.Count) monitorShown.RemoveRange(items.Count, monitorShown.Count - items.Count);
+            monitorDrawn = draw;
         }
-        MonitorSchedules(live);
+        Step(0);
+    }
+
+    private List<MonitorItem> MonitorItems()
+    {
+        var items = new List<MonitorItem>();
+        var look = presentationVersion + "|" + words.Language + "|";  // a new language or theme builds every item again
+        void Add(string key, Func<UIElement> build) => items.Add(new(look + key, build));
+        void Line(string text, double size = 12) => Add("quiet:" + size + ":" + text, () => Quiet(text, size));
+        Line(T("mon.intro"), 12.5);
+        var totals = monitorData["totals"]; var plan = monitorData["plans"]?["codex"];
+        Add("totals:" + (totals?.ToJsonString() ?? "") + (plan?.ToJsonString() ?? ""), () =>
+        {
+            var cards = new Grid { ColumnSpacing = 12 };
+            cards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            cards.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            var claude = MonitorTotal("Claude", totals?["claude"], null);
+            var codex = MonitorTotal("Codex", totals?["codex"], plan);
+            Grid.SetColumn(codex, 1);
+            cards.Children.Add(claude); cards.Children.Add(codex);
+            return cards;
+        });
+        var agents = monitorData.Rows("agents"); var others = monitorData.Rows("others");
+        var armed = Environment.TickCount64 - stopAllArmedAt < 4000;
+        var resumable = monitorData["stopped_all"] is JsonObject || agents.Concat(others).Any(agent => agent?["stopped"] is JsonObject);
+        Add("actions:" + armed + resumable, () =>
+        {
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            actions.Children.Add(Button(T(armed ? "mon.stop_all_sure" : "mon.stop_all"), MonitorStopAll));
+            if (resumable) actions.Children.Add(Button(T("mon.resume_all"), MonitorResumeAll));
+            return actions;
+        });
+        Add("heading:agents", () => Heading(T("mon.relic_agents"), 14));
+        if (agents.Count == 0) Line(T("mon.no_agents"));
+        foreach (var agent in agents.Take(MonitorAgentsShown)) Add(MonitorRowKey(agent), () => MonitorRow(agent));
+        MonitorHidden(monitorData["agents_hidden"], agents.Skip(MonitorAgentsShown).ToList(), "mon.agents_hidden", Line);
+        var otherRows = others.Take(MonitorOthersShown).ToList();
+        var hiddenOthers = others.Skip(MonitorOthersShown).ToList();
+        if (otherRows.Count > 0 || monitorData["others_hidden"] is JsonObject)
+        {
+            Add("heading:others", () => Heading(T("mon.other_sessions"), 14));
+            Line(T("mon.other_hint"));
+            foreach (var agent in otherRows) Add(MonitorRowKey(agent), () => MonitorRow(agent));
+            MonitorHidden(monitorData["others_hidden"], hiddenOthers, "mon.others_hidden", Line);
+        }
+        MonitorSchedules(Add, Line);
+        return items;
+    }
+
+    // Everything a row shows, so that an unchanged row is kept: its data and its "how long ago", which moves by itself.
+    private string MonitorRowKey(JsonNode? agent)
+    {
+        var last = Num(agent, "last_active");
+        return "row:" + (agent?.ToJsonString() ?? "") + (last > 0 ? Ago(last) : "");
+    }
+
+    // The sessions the server did not name (agents_hidden, others_hidden), and those this window does not name either.
+    private void MonitorHidden(JsonNode? hidden, IReadOnlyList<JsonNode?> unnamed, string key, Action<string, double> line)
+    {
+        var count = (int)Num(hidden, "count") + unnamed.Count;
+        if (count == 0) return;
+        var tokens = Num(hidden, "day") + unnamed.Sum(agent => Num(agent?["tokens"]?["day"], "total"));
+        line(T(key, ("n", count), ("tokens", FormatTokens(tokens))), 12);
     }
 
     private Border MonitorTotal(string name, JsonNode? totals, JsonNode? plan)
@@ -239,23 +309,24 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private void MonitorSchedules(StackPanel live)
+    private void MonitorSchedules(Action<string, Func<UIElement>> add, Action<string, double> line)
     {
-        live.Children.Add(Heading(T("mon.schedules"), 14));
-        live.Children.Add(Quiet(T("mon.schedules_hint")));
+        add("heading:schedules", () => Heading(T("mon.schedules"), 14));
+        line(T("mon.schedules_hint"), 12);
         var automations = monitorData.Rows("automations");
         var on = automations.Count(automation => automation.Text("status") != "PAUSED");
-        live.Children.Add(Text(T("mon.codex_automations", ("on", on), ("n", automations.Count)), 13));
+        var count = T("mon.codex_automations", ("on", on), ("n", automations.Count));
+        add("text:" + count, () => Text(count, 13));
         foreach (var automation in automations)
-            live.Children.Add(Quiet((automation.Text("status") == "PAUSED" ? T("mon.paused") : T("mon.active"))
-                + " · " + automation.Text("name") + " · " + automation.Text("rrule")));
+            line((automation.Text("status") == "PAUSED" ? T("mon.paused") : T("mon.active"))
+                + " · " + automation.Text("name") + " · " + automation.Text("rrule"), 12);
         var orgs = monitorData.Rows("orgs");
         var awake = orgs.Where(o => o.Flag("auto_wake")).Select(o => o.Text("name")).ToList();
         var asleep = orgs.Where(o => !o.Flag("auto_wake")).Select(o => o.Text("name")).ToList();
-        if (awake.Count > 0) live.Children.Add(Quiet(T("mon.org_wake_on", ("names", words.List(awake)))));
-        if (asleep.Count > 0) live.Children.Add(Quiet(T("mon.org_wake_off", ("names", words.List(asleep)))));
+        if (awake.Count > 0) line(T("mon.org_wake_on", ("names", words.List(awake))), 12);
+        if (asleep.Count > 0) line(T("mon.org_wake_off", ("names", words.List(asleep))), 12);
         var tasks = monitorData.Rows("claude_tasks").Count;
-        if (tasks > 0) live.Children.Add(Quiet(T("mon.claude_tasks", ("n", tasks))));
+        if (tasks > 0) line(T("mon.claude_tasks", ("n", tasks)), 12);
     }
 
     private async Task MonitorAction(string action, string key)

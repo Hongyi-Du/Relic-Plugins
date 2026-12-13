@@ -195,11 +195,13 @@ private struct MonitorLive: View {
             MonitorHeading(m.t("mon.relic_agents"))
             if !snapshot.loaded { MonitorQuiet(m.t("common.loading")) }
             else if snapshot.agents.isEmpty { MonitorQuiet(m.t("mon.no_agents")) }
-            ForEach(snapshot.agents) { agent in MonitorRow(agent: agent, now: snapshot.at, monitor: monitor) }
-            if !snapshot.others.isEmpty {
+            ForEach(snapshot.shownAgents) { agent in MonitorRow(agent: agent, now: snapshot.at, monitor: monitor) }
+            MonitorHiddenLine(key: "mon.agents_hidden", hidden: snapshot.hiddenAgents)
+            if !snapshot.others.isEmpty || snapshot.othersHidden.count > 0 {
                 MonitorHeading(m.t("mon.other_sessions"))
                 MonitorQuiet(m.t("mon.other_hint"))
-                ForEach(snapshot.others) { agent in MonitorRow(agent: agent, now: snapshot.at, monitor: monitor) }
+                ForEach(snapshot.shownOthers) { agent in MonitorRow(agent: agent, now: snapshot.at, monitor: monitor) }
+                MonitorHiddenLine(key: "mon.others_hidden", hidden: snapshot.hiddenOthers)
             }
             MonitorSchedules(snapshot: snapshot)
         }
@@ -289,6 +291,18 @@ private struct MonitorRow: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(agent.state == .working ? RelicStyle.accent : RelicStyle.line, lineWidth: 1))
+    }
+}
+
+/// The sessions not listed by name: how many, and their tokens in the last day. Nothing when every one is listed.
+private struct MonitorHiddenLine: View {
+    @EnvironmentObject var m: Model
+    let key: String
+    let hidden: MonitorHidden
+    var body: some View {
+        if hidden.count > 0 {
+            MonitorQuiet(m.t(key, ["n": String(hidden.count), "tokens": TokenFormat.text(hidden.day, words: m.words)]))
+        }
     }
 }
 

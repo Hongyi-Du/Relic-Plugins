@@ -742,6 +742,17 @@ public sealed partial class MainWindow
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAncestor")]
     private static extern nint HistoryGetAncestor(nint window, uint flags);
 
+    // Until the monitor has its data and every item of its latest draw is built.
+    private async Task WaitForMonitorDrawn()
+    {
+        var waited = Stopwatch.StartNew();
+        while (!(monitorData["agents"] != null && monitorDrawn == monitorDraw && monitorShown.Count > 0))
+        {
+            if (waited.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("The monitor did not finish drawing its data");
+            await Task.Delay(20);
+        }
+    }
+
     private async Task RunPerformanceScenario()
     {
         var actions = new List<JsonObject>(); var errors = new List<string>();
@@ -801,7 +812,7 @@ public sealed partial class MainWindow
                 case "dialog":
                     var dialog = step.Text("name") switch { "settings" => Settings(), "about" => SettingsScreen("about"),
                         "neworg" => CreateOrg(), "member" => AddMember(), "tasks" => Details("tasks"),
-                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(),
+                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(), "monitor" => OpenMonitor(),
                         _ => throw new InvalidOperationException("Unknown dialog") };
                     // Preparation can include several HTTP requests. Waiting on
                     // the dialog task before it has opened instead waits for a
@@ -819,6 +830,18 @@ public sealed partial class MainWindow
                     await WaitForMarkdown();
                     if (step.Text("name") is "settings" or "about")
                         record["navigation_text_ready"] = await WaitForSettingsNavigationDraw(presented);
+                    if (step.Text("name") == "monitor")
+                    {
+                        // The live part draws its rows a few per turn once the data arrives, and again after each 5 s
+                        // read: stay for one read so that the stall watchdog sees a refresh too (2026-12-13: a monitor
+                        // with 642 sessions, all drawn again every 5 s, kept the window from answering).
+                        await WaitForMonitorDrawn();
+                        await Task.Delay(TimeSpan.FromSeconds(6));
+                        await WaitForMonitorDrawn();
+                        record["monitor_items"] = monitorShown.Count;
+                        record["monitor_others"] = monitorData.Rows("others").Count;
+                        record["monitor_others_hidden"] = (int)Num(monitorData["others_hidden"], "count");
+                    }
                     await PerformanceYield(); presented.Hide();
                     await dialog.WaitAsync(TimeSpan.FromSeconds(10)); break;
                 case "scroll-history":

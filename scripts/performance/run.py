@@ -233,7 +233,7 @@ def action_plan(fixture):
     for name in ("file", "edit", "view", "help"):
         add("menu", name=name)
     add("group", org=fixture["orgs"][0]["id"])
-    for name in ("settings", "about", "neworg", "member", "tasks", "protocols", "overview"):
+    for name in ("settings", "about", "neworg", "member", "tasks", "protocols", "overview", "monitor"):
         add("dialog", name=name)
     for width, height in ((1440, 900), (1180, 800), (1024, 700), (960, 640), (1440, 900)):
         add("resize", width=width, height=height)
@@ -254,6 +254,11 @@ def coverage_errors(receipt, manifest):
         elif expected["kind"] == "scroll-history":
             if not observed.get("history_complete") or int(observed.get("oldest_message_id") or 0) != expected["first_message_id"]:
                 errors.append(f"History did not reach its actual first message: {expected['org']}")
+        elif expected["kind"] == "dialog" and expected.get("name") == "monitor":
+            # The fixture's sessions without a seat (fixture.seed_sessions) must have reached the monitor: most of them
+            # are left out by name, and every row the window lists was drawn.
+            if int(observed.get("monitor_others_hidden") or 0) < 1 or int(observed.get("monitor_items") or 0) < 1:
+                errors.append(f"The monitor did not show the synthetic sessions: {observed}")
     if manifest.get("phase", "monkey") == "monkey":
         if float(receipt.get("random_seconds") or 0) < manifest["seconds"]:
             errors.append("The seeded monkey phase did not run for the full requested duration")
