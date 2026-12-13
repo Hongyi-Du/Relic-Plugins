@@ -1305,5 +1305,6 @@
  "wb.budget.reader_failed": "读数失败：{error}",
  "wb.items_hidden": "还有 {n} 条较早的成果没列出：报告里有全部",
  "wb.seat.call_untimed": "最近一次调用 {call}（第 {iteration} 轮）：{state}",
- "wb.budget.week_no_reset": "本周已用 {used}%（重置时间未知）"
+ "wb.budget.week_no_reset": "本周已用 {used}%（重置时间未知）",
+ "wb.budget.project": "本项目在这个账户上：{calls} 次调用，{tokens} token（含审查、协调和重试）"
 }
