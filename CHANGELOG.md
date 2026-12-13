@@ -1,5 +1,25 @@
 # Changelog / 更新记录
 
+## Unreleased
+
+- The monitor (运行监控) no longer stops the Relic App when many sessions have used tokens. It names every session
+  that works or is stopped, the busiest of the rest up to 40 member sessions and 20 others, and one line for the
+  remainder with their number and tokens in the last day; the totals still count every session. The Windows App
+  builds the rows a few at a time and keeps the ones that did not change when it refreshes every 5 seconds. On
+  2026-12-13 the person's computer had 642 sessions to list (606 of them without a seat, from a research campaign's
+  many short runs); the Windows App drew a row for each, drew them all again every 5 seconds, and stopped answering.
+  The responsiveness checks now open the monitor over 650 such sessions.
+  - 「运行监控」不会再因为用过 token 的会话太多而把 Relic App 卡死。正在工作或被停下的会话全部列出，其余的按忙碌程度
+    最多列 40 个成员会话、20 个其他会话，剩下的合成一行，写明有多少个、近一天共用了多少 token；总数仍算上全部会话。
+    Windows 版分批画这些行，每 5 秒刷新时没变的行原样保留。2026-12-13 你电脑上有 642 个会话要列（其中 606 个没有
+    席位，来自科研攻关的大量单次运行），Windows 版给每个会话画一行、每 5 秒全部重画一遍，就无响应了。响应速度测试现在
+    会在 650 个这样的会话上打开运行监控。
+- The bar that says Codex skips Relic's hooks names the current Codex: in the Codex app, open the Relic plugin under
+  Plugins and choose Trust all (or trust them in Settings, Hooks); the chat box no longer takes `/hooks`, the Codex
+  CLI still does.
+  - 提示 Codex 跳过 Relic 钩子的横幅改成新版 Codex 的位置：在 Codex 桌面版的「插件」里打开 Relic 点「全部信任」，或在
+    「设置 → Hooks」里信任；桌面版聊天框已经没有 `/hooks`，命令行版 Codex 仍然可以用。
+
 ## v0.8.1-beta.1 — 2026-12-13
 
 Plugin **0.19.1-beta.1**. Waking members that joined by themselves. Upgrade as for v0.8.0 (below); Codex asks you to

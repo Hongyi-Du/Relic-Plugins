@@ -450,8 +450,8 @@
  "harness.not_found": "{title} wasn't found.",
  "harness.not_installed": "The ACP adapter isn't installed yet.",
  "health.codex_hooks.title": "Codex is skipping Relic's hooks",
- "health.codex_hooks.changed": "After a Relic upgrade, Codex skips Relic's hooks until you approve them again: Codex members get no new messages between their Relic calls, and strict protocols are not enforced on them. In Codex, run /hooks and trust the hooks of {plugin}.",
- "health.codex_hooks.untrusted": "Codex has not approved Relic's hooks yet and skips them: Codex members get no new messages between their Relic calls, and strict protocols are not enforced on them. In Codex, run /hooks and trust the hooks of {plugin}.",
+ "health.codex_hooks.changed": "After a Relic upgrade, Codex skips Relic's hooks until you approve them again: Codex members get no new messages between their Relic calls, and strict protocols are not enforced on them. In the Codex app, open {plugin} under Plugins and choose Trust all, or trust them in Settings → Hooks; in the Codex CLI, run /hooks.",
+ "health.codex_hooks.untrusted": "Codex has not approved Relic's hooks yet and skips them: Codex members get no new messages between their Relic calls, and strict protocols are not enforced on them. In the Codex app, open {plugin} under Plugins and choose Trust all, or trust them in Settings → Hooks; in the Codex CLI, run /hooks.",
  "hub.a_member": "a member",
  "hub.effort_dropped": "This session has no reasoning effort setting, so the saved effort {effort} was cleared.",
  "hub.effort_failed": "Couldn't switch the effort to {effort}: {error}",
@@ -1068,6 +1068,14 @@
  "mon.no_agents": "No Claude or Codex session holds a Relic seat.",
  "mon.other_sessions": "Other sessions",
  "mon.other_hint": "Sessions that used tokens in the last 24 hours without a Relic seat, such as sessions you started yourself.",
+ "mon.agents_hidden": {
+  "one": "{n} more member session is not listed; it used {tokens} tokens in the last day.",
+  "other": "{n} more member sessions are not listed; they used {tokens} tokens in the last day."
+ },
+ "mon.others_hidden": {
+  "one": "{n} more session is not listed; it used {tokens} tokens in the last day.",
+  "other": "{n} more sessions are not listed; they used {tokens} tokens in the last day."
+ },
  "mon.n_working": "{n} working",
  "mon.none_working": "None working",
  "mon.in_five_hours": "in the last 5 hours",

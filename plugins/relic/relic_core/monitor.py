@@ -31,6 +31,12 @@ from .store import codex_thread, data_home
 
 ACTIVE = 150            # seconds since a session's transcript changed for it to count as working
 DAY = 24 * 3600
+# Sessions the live view lists by name: every one that works or is stopped, then the busiest of the rest up to these
+# counts; the others come as one line with their number and tokens (agents_hidden, others_hidden). 2026-12-13: during
+# the Goldbach campaign the person's computer had 606 sessions without a seat that used tokens in a day; the Windows
+# App drew a row for each and drew them all again every 5 seconds, and stopped answering when the person opened it.
+AGENTS_SHOWN = 40
+OTHERS_SHOWN = 20
 SPANS = {"hour": 3600, "five_hours": 5 * 3600, "day": DAY}
 RANGES = {"24h": DAY, "7d": 7 * DAY, "30d": 30 * DAY, "90d": 90 * DAY}  # and "today": since local midnight
 GROUPS = ("session", "agent", "org")
@@ -450,6 +456,20 @@ def _owner(store, session, places):
     return places[0]
 
 
+def listed(rows, most, order):
+    """(the rows the live view names, the rest as {"count", "day": tokens in the last day} or None). Every session
+    that works or is stopped is named, so that Stop and Resume reach it; the busiest of the others fill the list up
+    to `most`."""
+    keep = [row for row in rows if row["working"] or row["stopped"]]
+    rest = [row for row in rows if not (row["working"] or row["stopped"])]
+    room = max(0, most - len(keep))
+    hidden = rest[room:]
+    shown = sorted(keep + rest[:room], key=order)
+    if not hidden:
+        return shown, None
+    return shown, {"count": len(hidden), "day": sum(row["tokens"]["day"]["total"] for row in hidden)}
+
+
 def snapshot(store, now=None, orgs=None):
     """orgs: the active organizations when the caller has just read them (the overview), so they are read once."""
     now = time.time() if now is None else now
@@ -499,7 +519,8 @@ def snapshot(store, now=None, orgs=None):
         other = entry(key, "codex" if info["kind"] == "codex" else "claude-code", [])
         if other["working"] or other["tokens"]["day"]["total"]:
             others.append(other)
-    order = lambda a: (not a["working"], -a["rate"], -a["tokens"]["hour"]["total"], a["title"])
+    order = lambda a: (not a["working"], -a["rate"], -a["tokens"]["hour"]["total"], -a["tokens"]["day"]["total"],
+                       -(a["last_active"] or 0), a["title"])
     agents.sort(key=order)
     others.sort(key=order)
     totals = {}
@@ -507,6 +528,8 @@ def snapshot(store, now=None, orgs=None):
         rows = [a for a in agents + others if a["harness"] == harness]
         totals[kind] = {name: sum(a["tokens"][name]["total"] for a in rows) for name in SPANS}
         totals[kind].update(rate=sum(a["rate"] for a in rows), working=sum(1 for a in rows if a["working"]))
+    agents, agents_hidden = listed(agents, AGENTS_SHOWN, order)
+    others, others_hidden = listed(others, OTHERS_SHOWN, order)
     limits = ledger.limits.get("value")
     held = brakes.get("all")
     if held and held.get("woken") and not any(a["status"] == "PAUSED" and a["id"] in (held.get("paused") or {})
@@ -516,7 +539,8 @@ def snapshot(store, now=None, orgs=None):
         away = store.person_away(now)
     except Exception:  # not knowing it never breaks the monitor
         away = None
-    return {"at": now, "agents": agents, "others": others, "totals": totals, "scanning": ledger.scanning,
+    return {"at": now, "agents": agents, "others": others, "agents_hidden": agents_hidden, "others_hidden": others_hidden,
+            "totals": totals, "scanning": ledger.scanning,
             "plans": {"codex": dict(limits, observed_at=ledger.limits.get("at")) if limits else None},
             "automations": [{k: v for k, v in a.items() if k != "path"} for a in automations],
             "claude_tasks": claude_tasks(),
