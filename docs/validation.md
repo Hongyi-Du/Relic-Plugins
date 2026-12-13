@@ -1,5 +1,22 @@
 # Validation / 验证记录
 
+## v0.8.1-beta.1 — 2026-12-13
+
+PR #48 on `main` `b2e18d7` (the release of v0.8.0-beta.1) plus the release commit (guides, changelog, this record).
+Plugin 0.19.1-beta.1; the native clients are unchanged except for the version.
+
+| Check | Result |
+| --- | --- |
+| PR #48 Validate and Native apps | Validate (run 49069615455): `scripts/check.py` on windows-2025 with Python 3.11 and 3.13, macos-15 with 3.11, macos-26 with 3.13. Native apps (run 49069586424): WinUI build, tests and unsigned installer; SwiftUI build, tests and app bundle; element contracts; reference parity. All passed |
+| The failure itself | Replayed with the new code on a copy of the store taken before the repair: with the organization's auto-wake off, the sender is told so and why; with it on, the Antigravity member that had joined by itself is woken, and its answer wakes the Codex desktop chat that had joined by itself |
+| Live, on Windows | v0.8.0 repaired by hand with the settings the new version records: a Codex desktop chat's message woke the Antigravity member in 12 seconds, its answer woke the chat, and a message from a Claude desktop session was answered too. With this version installed the member woke in 13 seconds |
+| Windows native App | Not clicked through for this release: its code is the one of v0.8.0 |
+| macOS native App | Built and unit-tested in CI only; not yet run on a real Mac. Published as a preview |
+
+本版只改了引擎。用出问题之前的真实数据副本重演过：开关关着时，发消息的人当场看到原因；开关打开后，自己加入的 Antigravity
+成员会被叫醒，它的回复也能叫醒自己加入的 Codex 桌面聊天。本机先用同样的设置手工修好 v0.8.0 并实测了双向唤醒。原生界面代码
+和 v0.8.0 相同，这次没有再点检；macOS App 还没在真实 Mac 上运行过。
+
 ## v0.8.0-beta.1 — 2026-11-27
 
 `main` at `b0d05e0` (PR #2, Moonstring's Kimi Code and DeepSeek Harness merged with main `56ecd2b`) plus the release
