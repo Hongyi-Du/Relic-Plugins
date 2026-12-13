@@ -579,6 +579,238 @@
     }
   },
   {
+    "name": "research",
+    "description": "Research projects: versioned results with their scope and evidence, how they relate (depends, cites, revises, refutes, verifies, adopts), blind rounds (submit or review independently, then reveal and cross-review), verification Relic runs itself (Lean and other checkers), seats that run as one-shot model calls with budgets and recovery, and the project's memory for new sessions. Start with op=brief (what holds, what was refuted or failed and why, open gaps, what waits for you); op=help explains every op.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": [
+            "help",
+            "brief",
+            "submit",
+            "revise",
+            "withdraw",
+            "read",
+            "list",
+            "graph",
+            "link",
+            "review",
+            "adopt",
+            "round",
+            "verify",
+            "checks",
+            "project",
+            "run",
+            "stop",
+            "calls",
+            "pause",
+            "resume",
+            "budget",
+            "report",
+            "export"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "revises": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "accept",
+            "return",
+            "refute",
+            "comment"
+          ]
+        },
+        "counterexample": {
+          "type": "string"
+        },
+        "into": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reveal": {
+          "type": "string"
+        },
+        "round": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "verifier": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "once": {
+          "type": "boolean"
+        },
+        "max_calls": {
+          "type": "integer"
+        },
+        "stop_running": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "retract": {
+          "type": "boolean"
+        },
+        "reading": {
+          "type": "object"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "around": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "statement_text": {
+          "type": "string"
+        },
+        "statement_lean": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "string"
+        },
+        "review": {
+          "type": "object"
+        },
+        "access": {
+          "type": "object"
+        },
+        "verifiers": {
+          "type": "object"
+        },
+        "seats": {
+          "type": "object"
+        },
+        "budget": {
+          "type": "object"
+        },
+        "workspace": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "org": {
+          "type": "string",
+          "description": "An organization you hold a seat in, by id or exact name: act there as its member (default: your main seat)."
+        },
+        "actor": {
+          "type": "string",
+          "description": "Filled in automatically by the Relic hook. Leave it out."
+        }
+      },
+      "required": [
+        "op"
+      ]
+    }
+  },
+  {
     "name": "slack",
     "description": "Read the person's Slack, read-only, once the person has connected it in the Relic App (Settings, Slack): the background the person would otherwise have to explain. op=search {query, limit?, cursor?} finds messages (a question in plain words, or key words; at most 20 a call, cursor pages on); op=history {channel, limit?, oldest?, latest?} reads a conversation, oldest first (channel: an id like C0123ABCD, #name, or @person for a direct message; oldest and latest: a Slack ts or a date like 2026-11-05); op=thread {channel, ts} reads a thread; op=channels {query?} lists the conversations your organization may read. The person decides what each organization may read, and every read is logged with your seat. You cannot post to Slack; do not repeat what you read to anyone outside this work.",
     "inputSchema": {

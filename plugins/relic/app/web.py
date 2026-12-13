@@ -19,12 +19,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from relic_core import __version__, codex_trust, i18n, monitor, platform_support, runner, slack, usage, wake
+from relic_core import research, research_budget, research_calls, research_report, research_verify, template
 from relic_core.sessions import actor_for, all_sessions
 from relic_core.store import OrgError, Store, data_home, person_language
 
 from . import harness as harnesses
 from . import hub as hubs
-from . import explain, files, naming, overview, prefs, views
+from . import explain, files, naming, overview, prefs, research_views, views
 from .processes import ProcessRegistry
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -563,6 +564,53 @@ class App:
         threading.Thread(target=run, daemon=True).start()
         return {"started": True}
 
+    # ---------------------------------------------------------------- research projects and templates
+    # The person acts on a research project from the workbench: trusts a verifier's command (only the person can),
+    # pauses or resumes calls (the person's pauses are lifted only by the person), starts or stops a seat's runner,
+    # reveals a blind round, writes the report. Templates are previewed and imported here too; import starts nothing.
+    def research(self, org_id, action, a):
+        org = self.store.get(org_id)
+        project = a.get("project") or research.DEFAULT_PROJECT
+        if action == "trust":
+            result = research_verify.trust(self.store, org_id, project, a.get("verifier") or "", on=a.get("on", True)
+                                           is not False)
+        elif action == "pause":
+            result = research_budget.pause(self.store, org, views.HUMAN, a)
+        elif action == "resume":
+            result = research_budget.resume(self.store, org, views.HUMAN, a)
+        elif action == "run":
+            result = research_calls.start(self.store, org, views.HUMAN, dict(a, once=a.get("once", False)), views.HUMAN)
+        elif action == "stop":
+            result = research_calls.stop(self.store, org, views.HUMAN, a)
+        elif action == "reveal":
+            result = {"round": research.reveal(self.store, org, a.get("round") or "", views.HUMAN)}
+        elif action == "report":
+            result = research_report.write(self.store, org, a.get("project"))
+        else:
+            raise OrgError("Unknown research action " + str(action))
+        self.bus.publish({"type": "org", "org": org_id})
+        threading.Thread(target=self._dispatch, args=(org_id,), daemon=True).start()
+        return result
+
+    @staticmethod
+    def template_path(a):
+        ref = str(a.get("path") or a.get("id") or "").strip()
+        for t in template.bundled():
+            if t["id"] == ref:
+                return t["path"]
+        if not ref or not Path(ref).exists():
+            raise OrgError("No template " + ref)
+        return ref
+
+    def template_preview(self, a):
+        return template.preview(self.template_path(a), a.get("answers") or {}, lang=self.lang())
+
+    def template_import(self, a):
+        result = template.import_template(self.store, self.template_path(a), a.get("answers") or {}, lang=self.lang(),
+                                          by=views.HUMAN, trust_verifiers=bool(a.get("trust_verifiers")))
+        self._changed_all()
+        return result
+
     def _dispatch(self, org_id):
         try:
             wake.dispatch(self.store, org_id)
@@ -711,6 +759,8 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as error:
                         return self._error(400, str(error))
                 return self._error(404, "not found")
+            if api == ["templates"]:  # the templates that come with Relic
+                return self._json({"templates": template.bundled()})
             if api == ["cc"]:  # what was copied to the person
                 return self._json(views.copies(self.app.store, self.app.lang()))
             if api == ["harnesses"]:
@@ -770,6 +820,10 @@ class Handler(BaseHTTPRequestHandler):
             if rest == ["step"]:
                 return self._json(views.step(seat["carrier"], q.get("i") or 0))
             return self._json(views.convo(seat["carrier"]))
+        if rest == ["research"]:  # the research workbench (app/research_views.py)
+            return self._json(research_views.snapshot(store, org_id, self.app.lang(), q.get("project")))
+        if rest == ["research", "item"]:
+            return self._json(research_views.item(store, org_id, q.get("ref") or "", self.app.lang()))
         if rest == ["thread"]:
             return self._json(views.thread(store, org_id, q.get("root") or 0))
         if rest == ["waiting"]:
@@ -909,6 +963,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(files.open_path(store, a.get("path") or ""))
                 except PermissionError as error:
                     return self._error(403, str(error))
+            if api == ["templates", "preview"]:
+                return self._json(app.template_preview(a))
+            if api == ["templates", "import"]:
+                return self._json(app.template_import(a))
             if api == ["install-window"]:
                 return self._error(410, "Install the native Relic App package; browser installation is no longer supported.")
             if api == ["open"]:
@@ -919,6 +977,8 @@ class Handler(BaseHTTPRequestHandler):
                 org_id, action = api[1], api[2]
                 if action == "send":
                     return self._json(app.send(org_id, a))
+                if action == "research" and len(api) == 4:
+                    return self._json(app.research(org_id, api[3], a))
                 if action == "turn":
                     return self._json(app.turn(org_id, a))
                 if action == "members":
