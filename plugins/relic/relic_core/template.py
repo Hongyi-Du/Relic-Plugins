@@ -268,9 +268,12 @@ def _host(key, merged):
 
 
 def missing_answers(manifest, answers):
+    """The required questions left blank. An empty budget or seat choice is an answer: no limit beyond the template's
+    defaults, the roles' own hints."""
     out = []
     for setup in manifest.get("setup") or []:
-        if setup.get("required") and not (answers or {}).get(setup["key"]):
+        value = (answers or {}).get(setup["key"])
+        if setup.get("required") and (value is None or isinstance(value, str) and not value.strip()):
             out.append(setup["key"])
     return out
 
@@ -387,6 +390,8 @@ def import_template(store, path, answers, lang="zh-CN", by=HUMAN, trust_verifier
     body["seats"] = call_seats
     body["budget"] = _budget_from(answers.get("budget") or {}, proj_def.get("budget") or {})
     body["template"] = {"id": manifest["id"], "version": manifest["version"]}
+    # the roles as the template defines them (merged ones too): an export gives the next team the same choice
+    body["roles"] = [{k: r[k] for k in sorted(ROLE_KEYS) if k in r} for r in manifest.get("roles") or []]
     with connect(store) as db:
         db.execute("BEGIN IMMEDIATE")
         research.save_project(db, org_id, pid, body)
@@ -432,15 +437,24 @@ def export(store, org_id, path, by=HUMAN, documents=None, template_id=None, vers
     leader = org.get("leader")
     seats_cfg = proj.get("seats") or {}
     roles = []
+    # An organization made from a template exports the template's roles, merged ones included, with who must stay
+    # independent of whom; a member added since then becomes a role of its own.
+    for role in proj.get("roles") or []:
+        role = dict(role)
+        call = seats_cfg.get(role.get("member")) or {}
+        if call:
+            role.update(mode="calls", harness_hint=call.get("harness") or role.get("harness_hint") or "claude-code")
+        roles.append(role)
+    covered = {r.get("member") for r in roles}
     for member, seat in org["members"].items():
-        if seat.get("ex_officio"):
+        if seat.get("ex_officio") or member in covered:
             continue
         call = seats_cfg.get(member) or {}
         roles.append({"key": member, "member": member, "title": seat.get("role") or member,
                       "duties": call.get("duties") or "", "leader": member == leader,
                       "harness_hint": call.get("harness") or seat.get("harness") or "claude-code",
                       "mode": "calls" if member in seats_cfg else "session"})
-    if roles and not any(r["leader"] for r in roles):
+    if roles and not any(r.get("leader") for r in roles):
         roles[0]["leader"] = True
     protocols = [{"title": p["title"], "rationale": p.get("rationale", ""), "guidance": p.get("guidance", ""),
                   "trigger": p.get("trigger", "")}

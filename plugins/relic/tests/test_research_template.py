@@ -207,6 +207,29 @@ class Packages(TemplateBase):
         self.assertNotIn(str(Path(self.tmp.name) / "ws-a").encode(), b_text)
         self.assertEqual(second.get(copied["org_id"])["name"], "另一道题")
 
+    def test_a_copy_keeps_merged_roles_and_who_must_stay_independent(self):
+        merged = answers(Path(self.tmp.name) / "ws-a", seats={
+            "lead": {"harness": "claude-code", "mode": "session"}, "prover": {"harness": "fake", "model": "m1"},
+            "skeptic": {"harness": "fake", "model": "m2"}, "reviewer": {"harness": "fake", "model": "m3"},
+            "lean": {"same_as": "lead"}, "recorder": {"same_as": "lead"}})
+        made = template.import_template(self.store, GOLDBACH, merged)
+        self.assertNotIn("formalizer", self.store.get(made["org_id"])["members"])  # merged into the lead's seat
+        package = Path(self.tmp.name) / "copy"
+        template.export(self.store, made["org_id"], package)
+        manifest, _ = template.load(package)
+        roles = {r["key"]: r for r in manifest["roles"]}
+        self.assertEqual(sorted(roles), ["lead", "lean", "prover", "recorder", "reviewer", "skeptic"])
+        self.assertEqual((roles["lean"]["member"], roles["reviewer"]["independent_of"]),
+                         ("formalizer", ["prover", "skeptic"]))
+        self.assertEqual((roles["prover"]["mode"], roles["prover"]["harness_hint"]), ("calls", "fake"))
+        one_seat = answers(Path(self.tmp.name) / "ws-b", budget={}, seats={
+            "lead": {"harness": "claude-code", "mode": "session"}, **{k: {"same_as": "lead"} for k in
+                                                                     ("prover", "skeptic", "reviewer", "lean", "recorder")}})
+        p = template.preview(package, one_seat)
+        self.assertEqual((p["problems"], p["missing"]), ([], []))  # an empty budget is an answer: no extra limit
+        self.assertTrue(any("reviewer and prover are held by one seat" in w for w in p["warnings"]), p["warnings"])
+        self.assertIn("problem", template.preview(package, dict(one_seat, problem="  "))["missing"])
+
 
 class Report(TemplateBase):
     def test_the_report_names_what_holds_how_errors_were_corrected_and_what_it_cost(self):
