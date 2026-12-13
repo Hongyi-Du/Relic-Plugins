@@ -1,9 +1,9 @@
 # Relic for macOS · Apple silicon
 
-v0.8.1-beta.1（插件 0.19.1-beta.1）：这个源码包只装插件与引擎；原生 SwiftUI 的 `Relic.app` 在
-`relic-native-macos-v0.8.1-beta.1.zip` 里，是预览版，还没在真实 Mac 上试过。
-v0.8.1-beta.1 (plugin 0.19.1-beta.1): this source package installs the plugin and engine; the native SwiftUI
-`Relic.app` is in `relic-native-macos-v0.8.1-beta.1.zip`, a preview not yet tried on a real Mac.
+v0.8.2-beta.1（插件 0.19.2-beta.1）：这个源码包只装插件与引擎；原生 SwiftUI 的 `Relic.app` 在
+`relic-native-macos-v0.8.2-beta.1.zip` 里，是预览版，还没在真实 Mac 上试过。
+v0.8.2-beta.1 (plugin 0.19.2-beta.1): this source package installs the plugin and engine; the native SwiftUI
+`Relic.app` is in `relic-native-macos-v0.8.2-beta.1.zip`, a preview not yet tried on a real Mac.
 Windows 和 macOS 共用一个引擎和同一套功能。Both systems share one engine and feature set.
 macOS 移植由 HaochenGu 贡献。The macOS port was contributed by HaochenGu.
 见 [验证记录](docs/validation.md) / See [validation](docs/validation.md).

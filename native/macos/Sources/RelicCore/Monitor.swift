@@ -134,10 +134,24 @@ public struct MonitorOrganization: Equatable, Sendable {
     public let autoWake: Bool
 }
 
+/// Sessions the live view does not list by name: how many, and their tokens in the last day.
+public struct MonitorHidden: Equatable, Sendable {
+    public var count = 0
+    public var day = 0.0
+    public init(count: Int = 0, day: Double = 0) { self.count = count; self.day = day }
+    init(_ node: Node) { count = node["count"].integer; day = node["day"].number }
+}
+
 public struct MonitorSnapshot: Equatable, Sendable {
+    /// At most this many rows by name. The server names fewer (relic_core/monitor.py); an older one may send them all.
+    /// 2026-12-13: the person's computer had 642 sessions to list, and drawing a row for each stopped the Windows App.
+    public static let agentsShown = 40
+    public static let othersShown = 20
     public var at = 0.0
     public var agents: [MonitorAgent] = []
     public var others: [MonitorAgent] = []
+    public var agentsHidden = MonitorHidden()
+    public var othersHidden = MonitorHidden()
     public var claude = MonitorTotals()
     public var codex = MonitorTotals()
     /// nil until Codex has reported its plan.
@@ -152,6 +166,7 @@ public struct MonitorSnapshot: Equatable, Sendable {
         at = node["at"].number
         agents = node["agents"].rows.map(MonitorAgent.init)
         others = node["others"].rows.map(MonitorAgent.init)
+        agentsHidden = MonitorHidden(node["agents_hidden"]); othersHidden = MonitorHidden(node["others_hidden"])
         claude = MonitorTotals(node["totals"]["claude"]); codex = MonitorTotals(node["totals"]["codex"])
         let plan = node["plans"]["codex"]
         if plan.isObject {
@@ -166,6 +181,14 @@ public struct MonitorSnapshot: Equatable, Sendable {
         claudeTasks = node["claude_tasks"].rows.count
         stoppedAll = node["stopped_all"].isObject
         loaded = true
+    }
+    /// The rows listed by name, and one line for the rest: the server's and the ones beyond this view's own limit.
+    public var shownAgents: ArraySlice<MonitorAgent> { agents.prefix(Self.agentsShown) }
+    public var shownOthers: ArraySlice<MonitorAgent> { others.prefix(Self.othersShown) }
+    public var hiddenAgents: MonitorHidden { Self.hidden(agentsHidden, agents.dropFirst(Self.agentsShown)) }
+    public var hiddenOthers: MonitorHidden { Self.hidden(othersHidden, others.dropFirst(Self.othersShown)) }
+    private static func hidden(_ server: MonitorHidden, _ unnamed: ArraySlice<MonitorAgent>) -> MonitorHidden {
+        MonitorHidden(count: server.count + unnamed.count, day: server.day + unnamed.reduce(0.0) { $0 + $1.day })
     }
     /// The toolbar count: sessions working now, Relic members and other sessions alike.
     public var working: Int { agents.filter(\.busy).count + others.filter(\.busy).count }

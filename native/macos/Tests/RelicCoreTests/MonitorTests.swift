@@ -93,6 +93,26 @@ final class MonitorTests: XCTestCase {
         XCTAssertFalse(MonitorSnapshot().loaded)
     }
 
+    func testSessionsBeyondTheListAreOneLineWithTheServersOwnCount() throws {
+        func row(_ index: Int) -> String {
+            #"{"key": "s\#(index)", "harness": "claude-code", "title": "s\#(index)", "working": false, "seats": [], "#
+                + #""tokens": {"hour": {"total": 0}, "five_hours": {"total": 0}, "day": {"total": 10}}, "stopped": null}"#
+        }
+        // A server that names only some sessions says how many it left out, with their tokens.
+        let named = MonitorSnapshot(try node(#"{"agents": [], "others": [\#(row(1))], "others_hidden": {"count": 585, "day": 123456}}"#))
+        XCTAssertEqual(named.shownOthers.count, 1)
+        XCTAssertEqual(named.hiddenOthers, MonitorHidden(count: 585, day: 123456))
+        XCTAssertEqual(named.hiddenAgents, MonitorHidden())
+        // An older server sends every session: the window names its own number and counts the rest.
+        let rows = (0..<25).map(row).joined(separator: ",")
+        let all = MonitorSnapshot(try node(#"{"agents": [], "others": [\#(rows)]}"#))
+        XCTAssertEqual(all.shownOthers.count, MonitorSnapshot.othersShown)
+        XCTAssertEqual(all.hiddenOthers, MonitorHidden(count: 25 - MonitorSnapshot.othersShown, day: Double(10 * (25 - MonitorSnapshot.othersShown))))
+        let zh = try words("zh-CN"), en = try words("en-US")
+        XCTAssertEqual(zh.t("mon.others_hidden", ["n": "585", "tokens": "12.3万"]), "还有 585 个会话没有列出，它们近一天共用了 12.3万 token。")
+        XCTAssertEqual(en.t("mon.others_hidden", ["n": "1", "tokens": "10"]), "1 more session is not listed; it used 10 tokens in the last day.")
+    }
+
     func testTokensUseWanAndYiInChineseAndKMBOtherwise() throws {
         let en = try words("en-US"), zh = try words("zh-CN")
         let english: [(Double, String)] = [(-5, "0"), (0, "0"), (999, "999"), (999.4, "999"), (1000, "1K"), (1500, "1.5K"),

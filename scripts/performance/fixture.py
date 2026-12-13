@@ -184,6 +184,33 @@ def seed(folder: Path, seed_value: int = 1729, profile: str = "large"):
         stores.short_id, stores.now = original_id, original_now
 
 
+MONITOR_SESSIONS = 650
+
+
+def seed_sessions(count: int = MONITOR_SESSIONS, now: float | None = None):
+    """Sessions without a Relic seat that used tokens in the last day, as the monitor's usage sums hold them
+    (RELIC_HOME/usage.sqlite3). 2026-12-13: the person's computer had 606 such sessions, and the Windows App stopped
+    answering when the monitor listed them all; the workflows phase opens the monitor over this many."""
+    from relic_core import usage
+    now = time.time() if now is None else now
+    ledger = usage.Ledger()
+    with ledger.db() as db:
+        for index in range(count):
+            codex = index % 5 == 0
+            session = ("codex:%08d-0000-4000-8000-%012d" % (index, index)) if codex else "perf-session-%04d" % index
+            kind = "codex" if codex else "claude"
+            at = now - 1800 - index * 60  # idle, used within the last day
+            tokens = (1000 + index * 37, 20_000 + index * 11, 500, 300 + index)
+            db.execute("INSERT OR REPLACE INTO sessions(session, kind, title, cwd, prompt, last_at) VALUES(?,?,?,?,?,?)",
+                       (session, kind, "合成会话 %04d" % index, None, "合成压力数据：未入座的会话 %d" % index, at))
+            db.execute("INSERT OR REPLACE INTO minutes(session, minute, kind, fresh, cache_read, cache_write, output) "
+                       "VALUES(?,?,?,?,?,?,?)", (session, int(at // 60), kind) + tokens)
+            db.execute("INSERT OR REPLACE INTO hours(session, hour, kind, fresh, cache_read, cache_write, output) "
+                       "VALUES(?,?,?,?,?,?,?)", (session, int(at // 3600), kind) + tokens)
+        db.commit()
+    return count
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Synthetic native performance runs are CI-only.")
@@ -198,6 +225,7 @@ def main():
                       CODEX_HOME=str(folder / "codex"))
     from app import web
     store, fixture = seed(folder, args.seed, args.profile)
+    fixture["monitor_sessions"] = seed_sessions()
     app, server = web.serve(0, store)
     fixture.update(port=app.port, token=app.token, instance=app.instance, pid=os.getpid(), home=os.environ["RELIC_HOME"],
                    monkey_trigger=str(folder / "monkey-enabled"), idle_trigger=str(folder / "idle-enabled"),
