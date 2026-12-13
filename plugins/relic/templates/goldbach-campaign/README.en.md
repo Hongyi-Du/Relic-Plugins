@@ -13,7 +13,11 @@ with it.
 3. `python -X utf8 scripts/relic_template.py import goldbach-campaign --answers answers.json`: a new organization;
    no session starts, no model is called, no command runs.
 4. `python -X utf8 scripts/relic_template.py trust --org <id> --verifier lean-core` once you have read the command.
-5. Start the session seats in the Relic App; the lead starts call seats with `research op=run member=prover`.
+5. Start the session seats in the Relic App; the lead starts call seats with `research op=run member=prover`, or
+   with Run once in the Relic App's research workbench (the flask in the toolbar), which also shows where each member
+   runs, the model asked for and the one that answered, calls, errors and recovery, results, correction chains, blind
+   rounds, checks and the budget. An empty budget (`{}`) sets no limit of its own: the real allowance, stopping at the
+   weekly reset, one call at a time per account.
 
 `examples/offline` holds a small problem in core Lean with a correct proof and proofs that compile but must be
 rejected (sorry, an extra axiom, a changed statement, a changed definition). `examples/case-n3` replays a

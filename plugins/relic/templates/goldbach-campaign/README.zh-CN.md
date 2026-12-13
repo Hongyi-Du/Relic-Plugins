@@ -44,7 +44,7 @@
    python -X utf8 scripts/relic_template.py trust --org <导入后给出的组织 id> --verifier lean-core
    ```
 
-然后在 Relic App 里给「会话」席位（项目负责人、Lean 验证、研究记录）开会话；「一次性调用」席位（正向推导、反例搜索、独立审查）由负责人在会话里用 `research op=run member=prover` 启动。
+然后在 Relic App 里给「会话」席位（项目负责人、Lean 验证、研究记录）开会话；「一次性调用」席位（正向推导、反例搜索、独立审查）由负责人在会话里用 `research op=run member=prover` 启动，也可以在 Relic App 工具栏的「科研工作台」（烧瓶按钮）里点「运行一次」。工作台里能看到每个成员跑在哪、要的模型和实际回答的模型、调用状态、错误和恢复、成果、纠错链、盲审、核验和预算，也能在那里暂停、恢复、信任核验命令和写报告。
 
 ## 角色
 
@@ -87,6 +87,7 @@
 ## 预算和停止
 
 - 表里每个账户写本周开始时已用多少（baseline）、本项目最多再用多少百分点（allow）、本周重置时间（reset）。调用按真实余量和你的上限中更紧的那个调度，到周重置边界就停，不会进入新一周。
+- 预算填 `{}` 表示不另设上限：按真实额度走，到周重置就停，同一账户一次一个调用。
 - 读不到用量时，设了上限的调用会等着，工作台写明原因。读 Claude 的用量要你在表里写 `"reader": "oauth"`，表示同意 Relic 用本机 Claude Code 的登录去查用量（只读，只发给 Anthropic 的用量接口）。
 - 暂停：`research op=pause scope=project|member|account reason=...`，加 `stop_running=true` 会立即停掉正在跑的调用。你设的暂停只有你能解除。
 - Relic App 的「全部停止」也会停下这里的调用。
