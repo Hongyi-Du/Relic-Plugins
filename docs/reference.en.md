@@ -1,12 +1,12 @@
 # Tools and configuration reference
 
-v0.8.2-beta.1 (plugin 0.19.2-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
+v0.9.0-beta.1 (plugin 0.20.0-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
 from before v0.7 adds `activity.paths`: an irreversible automatic schema migration with no automatic downgrade. Back
 up before upgrading; restore that backup to roll back.
 
 [中文](reference.zh-CN.md) · [User guide](guide.en.md)
 
-The exact MCP schemas are exported from the shipped code in [docs/api/relic.json](api/relic.json) (13 tools). Required fields, enums and descriptions in that file are authoritative. The host supplies session identity; never imitate another member by passing an actor override.
+The exact MCP schemas are exported from the shipped code in [docs/api/relic.json](api/relic.json) (14 tools). Required fields, enums and descriptions in that file are authoritative. The host supplies session identity; never imitate another member by passing an actor override.
 
 ## Tools
 
@@ -25,6 +25,7 @@ Claude Code shows the tools as `mcp__plugin_relic_org__*`; Codex shows them as `
 | `review` | `list`, `approve`; `approve` refers to a concrete pending `request_id` and lets another member's call through once after you checked it (`note`: what you checked). Relic asks the reviewers of a new request at once; nobody approves their own call |
 | `trajectory` | `request`, `answer`, `list`; approval-controlled export |
 | `group` | `create {name, purpose, leader, parent?, members?}` makes a subgroup; `close {org}` (its leader); `reparent {parent, org?, reason}`, `leader {member, org?, reason}`, `dissolve {org?, reason}` ask to change a formal organization; `approve` / `deny {request_id, note}` (the secretary-general); `list` |
+| `research` | `op`: `help`, `brief`, `submit`, `revise`, `withdraw`, `read`, `list`, `graph`, `link`, `review`, `adopt`, `round`, `verify`, `checks`, `project`, `run`, `stop`, `calls`, `pause`, `resume`, `budget`, `report`, `export`; versioned results, their links and reviews, blind rounds, verifiers, one-shot calls within a budget and the project's report. See [research collaboration](research.en.md) |
 | `panel` | Open the Relic App on the person's screen |
 
 Every tool except `create`, `join` and `panel` also takes `org` naming an organization the session sits in, by id or exact name: the call then acts as the session's member there, and that organization's protocols bind the session's tool calls until its turn ends. `inbox` with such an `org` reads only that seat's messages. A message that reached a seat other than the main one is shown as `[msg 12 · <organization> from <sender>]`. The [user guide](guide.en.md#6-organizations-above-and-below) describes organizations above and below, subgroups, the secretariat and ex officio seats.

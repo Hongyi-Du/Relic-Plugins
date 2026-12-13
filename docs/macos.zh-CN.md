@@ -1,7 +1,7 @@
-# macOS Apple silicon 使用指南 — v0.8.2-beta.1
+# macOS Apple silicon 使用指南 — v0.9.0-beta.1
 
-**v0.8.2-beta.1（插件 0.19.2-beta.1）以预览版发布 Apple silicon 上的原生 SwiftUI Relic App。** Windows 与 macOS
-共用引擎和版本号。`relic-native-macos-v0.8.2-beta.1.zip` 里是未签名、未公证的 `Relic.app`，引擎在
+**v0.9.0-beta.1（插件 0.20.0-beta.1）以预览版发布 Apple silicon 上的原生 SwiftUI Relic App。** Windows 与 macOS
+共用引擎和版本号。`relic-native-macos-v0.9.0-beta.1.zip` 里是未签名、未公证的 `Relic.app`，引擎在
 `Contents/Resources/engine` 里；Python、Node.js 和已登录宿主需要另行准备。CI 构建并跑过 App 的单元测试，但还没在
 真实 Mac 上试过；HaochenGu 的真机观察针对 v0.4.1 基础移植。见[验证记录](validation.md)。下文的源码包和
 `install.command` 仍可单独安装插件与引擎。
