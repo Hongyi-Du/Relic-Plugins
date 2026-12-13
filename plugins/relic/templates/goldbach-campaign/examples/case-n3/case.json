@@ -1,0 +1,69 @@
+{
+ "title": {
+  "zh-CN": "纠错案例：过宽的辅助估计 → N=3 反例 → 修正稿（待验证）",
+  "en-US": "Correction case: an over-broad estimate, the N=3 counterexample, the revision (pending verification)"
+ },
+ "note": {
+  "zh-CN": "数学内容是公开的初等事实。成员名、文件和时间都是示例，不含任何真实团队的数据。",
+  "en-US": "The mathematics is public and elementary; members, files and times are examples, with no real team's data."
+ },
+ "steps": [
+  {
+   "member": "prover",
+   "op": "submit",
+   "as": "F_claim",
+   "args": {
+    "kind": "claim",
+    "title": "奇素因子修正项的紧化界",
+    "statement": "对所有 N ≥ 1：D(N)^2 ≤ 2·log N / log 3 + 1，其中 D(N) 是 N 的奇素因子 r 上 (r−1)/(r−2) 的乘积。",
+    "scope": "声称对所有 N ≥ 1 成立",
+    "body": "把 (r−1)/(r−2) 换成 r/(r−1) 后逐项估计，得到上式。"
+   }
+  },
+  {
+   "member": "skeptic",
+   "op": "submit",
+   "as": "F_counter",
+   "args": {
+    "kind": "counterexample",
+    "title": "N = 3 是反例",
+    "statement": "N = 3 时 D(3) = (3−1)/(3−2) = 2，D(3)^2 = 4，而右边是 2·log 3/log 3 + 1 = 3。",
+    "scope": "只涉及这条辅助估计在 N = 3 的情形",
+    "files": [
+     "N3.lean"
+    ]
+   }
+  },
+  {
+   "member": "reviewer",
+   "op": "review",
+   "args": {
+    "ref": "{F_claim}",
+    "verdict": "refute",
+    "counterexample": "{F_counter}",
+    "body": "需要的是 (r−1)/(r−2) 的乘积，它逐项严格大于 r/(r−1) 的乘积，不能直接替换；N = 3 处 4 > 3，声称的「所有 N ≥ 1」不成立。这个反例只否定这条辅助估计。"
+   }
+  },
+  {
+   "member": "prover",
+   "op": "submit",
+   "as": "F_revision",
+   "args": {
+    "kind": "claim",
+    "title": "修正：D(N)^2 ≤ 8·log N / log 3 + 1",
+    "revises": "{F_claim}",
+    "cites": [
+     "{F_counter}"
+    ],
+    "statement": "对所有 N ≥ 1：D(N)^2 ≤ 8·log N / log 3 + 1；N 有奇素因子时可加强为 8·log N / log 3 − 4，在 N = 3 处取等。",
+    "scope": "所有 N ≥ 1",
+    "body": "按奇素因子的个数归纳，每多一个奇素因子，乘积的平方至多乘上……（待独立核验）"
+   }
+  }
+ ],
+ "expect": {
+  "F_claim": "被反驳，链上能看到反驳它的审查和 N=3 反例",
+  "F_counter": "反例；用 lean-core 核验后等级为「反例已核验」",
+  "F_revision": "已提交、未核验（待验证），修正 F_claim@1、引用 F_counter@1"
+ }
+}

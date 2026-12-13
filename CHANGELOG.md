@@ -1,5 +1,50 @@
 # Changelog / 更新记录
 
+## v0.9.0-beta.1 — not released yet
+
+Plugin **0.20.0-beta.1**. Research collaboration becomes part of Relic, and an organization can be saved as a template
+that others import. See [docs/research.en.md](docs/research.en.md).
+
+插件 **0.20.0-beta.1**。科研协作成为 Relic 自带的能力；组织可以存成模板，别人直接导入。见
+[docs/research.zh-CN.md](docs/research.zh-CN.md)。
+
+- **The `research` tool.** Results with versions, scope, evidence, files and their source; the graph of how they
+  relate (depends, cites, revises, refutes, verifies, adopts); re-review of everything built on a result that was
+  refuted, withdrawn or revised; reviews by others only; the project's memory for a new session (`op=brief`: what
+  holds, what was refuted or failed and why, open gaps, what waits for you); a report with correction chains,
+  duplicates, failures, human interventions and resources (overhead included).
+  - **`research` 工具。**成果带版本、适用范围、证据、文件和来源；成果关系图（依赖、引用、修正、反驳、核验、采用）；
+    被反驳、撤回或改版的成果，依赖它的都标为需重审；只能审别人的；新会话从项目记忆开始（`op=brief`：哪些成立、哪些
+    被否定或失败及原因、还有哪些缺口、哪些在等你）；报告列出纠错链、重复工作、失败、人的介入和含管理开销的资源。
+- **Blind rounds**: submit or review independently; nobody else reads what is sealed through Relic until the reveal.
+  - **盲审轮次**：各自独立提交或审查；揭示前，别人通过 Relic 读不到封存的内容。
+- **Verifiers Relic runs itself**, after the person trusted their command: a Lean checker that records the frozen
+  statement, versions, file digests, command, return code and axioms, and rejects sorry, admit, native_decide, extra
+  axioms and changed statements or definitions; any command for other checks. Checks run at lower priority while the
+  person is at the computer.
+  - **Relic 自己跑的核验器**，命令要人信任后才运行：Lean 核验记下冻结的命题、版本、文件摘要、命令、返回码和公理，拒绝
+    sorry、admit、native_decide、多余公理和改过的命题或定义；其他检查可以接任意命令。人在电脑前时降低优先级。
+- **Call seats**: one-shot model calls on Claude Code, Codex or Antigravity from the project's memory, with a ledger
+  (the model asked for and the one that answered, activity, errors, recovery), no replays and no double starts, the
+  original failure kept and a single-lemma retry after an output-limit failure, no blind restarts, and a budget gate:
+  real readings and the person's limit, whichever is tighter, the weekly reset, concurrency, extra billing, pauses by
+  project, member or account.
+  - **一次性调用席位**：用 Claude Code、Codex 或 Antigravity，从项目记忆出发做一次性调用；台账记下请求和实际返回的
+    模型、活动、错误和恢复；不重放、不重复启动；保留原失败，输出超限后改成单引理再试；不盲目重启；额度按真实余量和
+    人设的上限中更紧的那个算，到周重置边界就停，管并发、超额计费，可按项目、成员或账户暂停。
+- **Templates**: `scripts/relic_template.py` previews, imports, exports, copies and trusts; import never spends or runs
+  anything, export is an allow-list. The bundled **Goldbach joint campaign** template has six roles, a Chinese quick
+  start, an offline Lean example and a desensitized correction case.
+  - **模板**：`scripts/relic_template.py` 负责预览、导入、导出、复制和信任；导入不花钱、不运行任何东西，导出按允许清单。
+    自带的「哥德巴赫联合攻关」模板有六个角色、中文快速上手、离线 Lean 示例和脱敏纠错案例。
+- **Research workbench in the Relic App** (toolbar, flask; Windows and macOS draw the same elements, checked against
+  one shared fixture): members with where they run, the model asked for and the one that answered (unknown when not
+  said), call states, errors and recovery; results, correction chains, blind rounds, verification and the budget;
+  pause, resume, trust, reveal and the report from there.
+  - **Relic App 里的科研工作台**（工具栏烧瓶按钮；Windows 和 macOS 画同样的元素，用同一份样例核对）：成员跑在哪、要的
+    模型和实际回答的模型（没说就写「未知」）、调用状态、错误和恢复；成果、纠错链、盲审轮次、核验和预算；可以在这里暂停、
+    恢复、信任核验命令、揭晓和写报告。
+
 ## v0.8.2-beta.1 — 2026-12-13
 
 Plugin **0.19.2-beta.1**. The Monitor no longer freezes the Windows App. Upgrade as for v0.8.0 (below); Codex asks

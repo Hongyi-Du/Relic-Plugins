@@ -1,0 +1,347 @@
+[
+ {
+  "kind": "subtitle",
+  "id": "research-subtitle",
+  "text": "哥德巴赫样例 · 小偶数验证"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-0",
+  "text": "题目：小偶数的哥德巴赫验证"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-1",
+  "text": "原命题（冻结，指纹 dab6c9b32128）：每个大于 2 的偶数 N ≤ 60 都是两个素数之和"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-2",
+  "text": "审查方式：盲审（先各自独立提交，揭晓后再互审）"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-3",
+  "text": "成果 2 · 已核验 0 · 被反驳 0 · 待复审 0 · 封存 0 · 进行中的盲审 1 · 待你信任的核验命令 1"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-pause",
+  "text": "暂停新调用"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-pause-now",
+  "text": "暂停并停下在跑的"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-report",
+  "text": "写报告"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-pauses",
+  "text": "暂停"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-pause-1",
+  "text": "成员 skeptic",
+  "dot": "stopped"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-pause-1-line-0",
+  "text": "lead 刚刚暂停：样例：先停这个成员"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-pause-1-action-resume",
+  "text": "恢复"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-seats",
+  "text": "成员"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-lead",
+  "text": "lead",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-lead-badge-0",
+  "text": "未知"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-lead-badge-1",
+  "text": "Claude Code"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-lead-line-0",
+  "text": "要的模型：未知 · 实际回答的模型：未知"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-prover",
+  "text": "prover",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-prover-badge-0",
+  "text": "未知"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-prover-badge-1",
+  "text": "Claude Code"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-prover-line-0",
+  "text": "要的模型：未知 · 实际回答的模型：未知"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-skeptic",
+  "text": "反例搜索",
+  "dot": "error"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-skeptic-badge-0",
+  "text": "一次性调用"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-skeptic-badge-1",
+  "text": "fake"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-0",
+  "text": "职责：找反例"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-1",
+  "text": "要的模型：fake-model · 实际回答的模型：未知"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-2",
+  "text": "最近一次调用 C1（第 1 轮）：失败，9 分钟前"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-3",
+  "text": "输出上限：12000 token"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-4",
+  "text": "错误（max_output）：API Error: Claude's response exceeded the 12000 output token maximum."
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-5",
+  "text": "处理：下一次只证一个引理"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-seat-skeptic-action-run",
+  "text": "运行一次"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-items",
+  "text": "成果"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-item-F2",
+  "text": "F2@1  N = 3",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F2-badge-0",
+  "text": "反例"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F2-badge-1",
+  "text": "未核验"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-item-F2-line-0",
+  "text": "反例 · 已提交 · 未核验 · lead · 刚刚"
+ },
+ {
+  "kind": "more-toggle",
+  "id": "research-row-item-F2-more",
+  "text": "more"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-item-F1",
+  "text": "F1@2  辅助估计",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F1-badge-0",
+  "text": "命题"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F1-badge-1",
+  "text": "未核验"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-item-F1-line-0",
+  "text": "命题 · 已提交 · 未核验 · prover · 刚刚"
+ },
+ {
+  "kind": "more-toggle",
+  "id": "research-row-item-F1-more",
+  "text": "more"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-chains",
+  "text": "纠错链"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-chain-1",
+  "text": "F1@1  辅助估计",
+  "dot": "error"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-chain-1-line-0",
+  "text": "被反驳：lead 反驳（O1）"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-chain-1-line-1",
+  "text": "→ F1@2（prover，已提交，未核验）"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-rounds",
+  "text": "盲审轮次"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-round-B1",
+  "text": "B1  独立求解",
+  "dot": "working"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-round-B1-badge-0",
+  "text": "独立求解"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-round-B1-badge-1",
+  "text": "进行中"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-round-B1-line-0",
+  "text": "已交 0/1：（无）"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-round-B1-line-1",
+  "text": "lead 刚刚开启"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-round-B1-action-reveal",
+  "text": "揭晓"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-checks",
+  "text": "核验"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-verifier-lean",
+  "text": "核验命令 lean",
+  "dot": "warn"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-verifier-lean-badge-0",
+  "text": "待你信任"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-verifier-lean-line-0",
+  "text": "命令：lean {file}"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-verifier-lean-line-1",
+  "text": "读过命令再信任；信任之前，用它的核验不会运行"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-verifier-lean-action-trust",
+  "text": "信任这条命令"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-budget",
+  "text": "预算"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-budget-fake",
+  "text": "账户 fake",
+  "dot": "done"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-0",
+  "text": "本周已用 41.5%，2026-12-16 09:00 重置"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-1",
+  "text": "读数来自 manual，刚刚"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-2",
+  "text": "上限：本周用到 60% 为止"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-3",
+  "text": "同一账户同时最多 1 个调用"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-4",
+  "text": "本项目在这个账户上：1 次调用，0 token（含审查、协调和重试）"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-5",
+  "text": "现在可以调用 · 还能用 18.5%"
+ }
+]

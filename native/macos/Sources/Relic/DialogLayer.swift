@@ -34,6 +34,7 @@ struct DialogLayer: View {
         case .details: return m.t("details.dialog")
         case .copies: return m.t("cc.title")
         case .monitor: return m.t("mon.title")
+        case .research: return m.t("wb.title")
         default: return contentTitle
         }
     }

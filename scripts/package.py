@@ -14,11 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'plugins/relic'))
 from relic_core.process import creation_flags
 SHARED = ('LICENSE','CHANGELOG.md','CONTRIBUTING.md','release.json')
-SCRIPTS = ('install.py','doctor.py','open_app.py')
+SCRIPTS = ('install.py','doctor.py','open_app.py','relic_template.py')
 SKIP = {'__pycache__','.git','.DS_Store','.native-fixtures','.pytest_cache','.native-tmp'}
 README = '''# Relic · Public Beta
 
-Relic v0.8.2-beta.1 (plugin 0.19.2-beta.1): one engine and feature set for Windows and macOS Apple silicon.
+Relic v0.9.0-beta.1 (plugin 0.20.0-beta.1): one engine and feature set for Windows and macOS Apple silicon.
 The native Relic App is released separately: Relic-Windows-<version>-Setup.exe, relic-native-windows-v<version>.zip
 and relic-native-macos-v<version>.zip (preview).
 

@@ -1,0 +1,48 @@
+{
+ "problem": "小偶数的哥德巴赫验证（离线示例）",
+ "statement_text": "60 以内每个不小于 4 的偶数都是两个素数之和。",
+ "statement_lean": "（把 examples/offline/target.lean 的全文贴在这里）",
+ "lean_project": "",
+ "workspace": "（你自己的文件夹的完整路径）",
+ "seats": {
+  "lead": {
+   "harness": "claude-code",
+   "model": "",
+   "mode": "session"
+  },
+  "prover": {
+   "harness": "claude-code",
+   "model": "claude-haiku-5-5",
+   "mode": "calls"
+  },
+  "skeptic": {
+   "harness": "claude-code",
+   "model": "claude-haiku-5-5",
+   "mode": "calls"
+  },
+  "reviewer": {
+   "harness": "codex",
+   "model": "",
+   "mode": "calls"
+  },
+  "lean": {
+   "same_as": "lead"
+  },
+  "recorder": {
+   "same_as": "lead"
+  }
+ },
+ "budget": {
+  "claude": {
+   "baseline": 0,
+   "allow": 2,
+   "reset": "2026-12-20T00:00:00Z",
+   "reader": "manual"
+  },
+  "codex": {
+   "baseline": 0,
+   "allow": 2,
+   "reset": "2026-12-20T00:00:00Z"
+  }
+ }
+}

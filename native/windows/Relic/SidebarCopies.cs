@@ -90,11 +90,13 @@ public sealed partial class MainWindow
         AddCommand(toolbarMonitor = ToolbarIconButton("\uE9D9", monitorTip, OpenMonitor, badge: working));
         AddCommand(toolbarOverview = ToolbarIconButton("\uE8A9", T("appbar.overview"), OpenOrgOverview));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(toolbarOverview, "toolbar-overview");
+        AddCommand(toolbarResearch = ToolbarIconButton("\uE9F9", T("wb.toolbar"), OpenResearch));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(toolbarResearch, "toolbar-research");
     }
     private static readonly (string Id, string Key, string Glyph)[] ToolbarPanes =
         [("overview", "panel.overview", "\uE8FD"), ("workspace", "panel.workspace", "\uE8B7"), ("files", "common.file", "\uE8A5")];
     private string? toolbarCommandsKey, toolbarNavigationKey;
-    private Button? toolbarDecisions, toolbarCopies, toolbarMonitor, toolbarOverview;
+    private Button? toolbarDecisions, toolbarCopies, toolbarMonitor, toolbarOverview, toolbarResearch;
     private readonly Button?[] toolbarPaneButtons = new Button?[3];
     private readonly Dictionary<Button, (string Tip, int Badge, bool Selected, bool Alert)> toolbarLooks = [];
 
