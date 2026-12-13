@@ -16,7 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from relic_core import api, research, research_budget, research_calls  # noqa: E402
+from relic_core import api, research, research_budget, research_calls, runner  # noqa: E402
 from relic_core.store import HUMAN, OrgError, Store  # noqa: E402
 
 LEAD, PROVER = "s-lead", "s-prover"
@@ -110,10 +110,33 @@ class Calls(unittest.TestCase):
 
     def test_output_limit_failures_in_a_row_pause_the_member(self):
         self.plan(*[{"kind": "max_output"}] * 4)
-        for _ in range(4):
+        for _ in range(4):  # three failures in a row; the fourth runner pauses the member instead of a fourth call
             self.run_once()
         self.assertTrue(research_budget.holds(self.store, self.store.get(self.oid), "main", "prover", "fake"))
         self.assertTrue(any("paused" in m for m in self.messages("lead")))
+        with self.assertRaisesRegex(OrgError, "held: .*Nothing was started"):  # a held seat starts no runner
+            self.run_once()
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_a_started_runner_holds_the_seat_before_it_runs(self):
+        # op=run reserves the seat's slot for the runner it starts; the slot belongs to that runner alone
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(sleeper.kill)
+        alive, began = runner.process_start(sleeper.pid)
+        research_calls.ensure(self.store)
+        with self.store.db() as db:
+            db.execute("INSERT OR REPLACE INTO research_runners(org_id, project, member, pid, pid_started, mode, state, "
+                       "reason, started_at, heartbeat, calls, max_calls, ended_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (self.oid, "main", "prover", sleeper.pid, began, "once", "starting", "starting:abc",
+                        time.time(), time.time(), 0, 1, None))
+        self.assertTrue(research_calls.runner_row(self.store, self.oid, "main", "prover")["alive"])
+        with self.assertRaisesRegex(OrgError, "already has a runner"):
+            self.run_once()
+        with self.assertRaisesRegex(OrgError, "already has a runner"):
+            research_calls.claim_runner(self.store, self.oid, "main", "prover", "once", 1, claim="other")
+        research_calls.claim_runner(self.store, self.oid, "main", "prover", "once", 1, claim="abc")
+        row = research_calls.runner_row(self.store, self.oid, "main", "prover")
+        self.assertEqual((row["pid"], row["state"]), (os.getpid(), "running"))
 
     def test_sign_in_or_billing_refusals_stop_without_a_retry(self):
         self.plan({"kind": "auth"}, {"kind": "ok", "text": "never"})

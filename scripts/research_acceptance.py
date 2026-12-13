@@ -230,6 +230,21 @@ for phase in spec["phases"]:
         checks = wait_checks(1)
         out["b"] = {"org": oid, "verdict": checks[0]["verdict"], "level": r("sess-b-lead", "read", ref=f["id"])["level"],
                     "members": sorted(store.get(oid)["members"]), "protocols": len(store.get(oid)["protocols"])}
+def quiet(timeout=600):
+    """Every runner of this organization ended and no check queued or running: nothing of it writes any more."""
+    end = time.time() + timeout
+    while time.time() < end:
+        research_calls.ensure(store)
+        with store.db() as db:
+            members = [m for (m,) in db.execute("SELECT member FROM research_runners WHERE org_id=?", (oid,))]
+        busy = [m for m in members if (research_calls.runner_row(store, oid, "main", m) or {}).get("alive")]
+        running = [c["id"] for c in research_verify.checks(store, oid) if c["status"] in ("queued", "running")]
+        if not busy and not running:
+            return True
+        time.sleep(1)
+    return False
+
+out["quiet"] = quiet()
 Path(sys.argv[2]).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 '''
 
@@ -367,6 +382,7 @@ def main():
     package = Path(spec["package"])
     step("A: the template is exported", package.is_file(), result_a.get("export"))
 
+    step("A: every runner and check of A has finished before B starts", result_a.get("quiet") is True)
     a_before = digest_tree(user_a)
     env_b = clean_env(user_b, {"PKG_PLUGIN": str(plugin)})
     env_b["PATH"] = lean_dir + os.pathsep + env_b.get("PATH", "")

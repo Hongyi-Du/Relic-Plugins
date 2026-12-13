@@ -27,6 +27,7 @@ timeout the leader set ends it.
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -667,6 +668,9 @@ def _runner_state(store, org_id, project, member):
     return row[0] if row else None
 
 
+LIVE = ("starting", "running", "waiting", "stopping", "stopping-now")  # a runner in these states holds the seat
+
+
 def runner_row(store, org_id, project, member):
     ensure(store)
     with store.db() as db:
@@ -679,21 +683,24 @@ def runner_row(store, org_id, project, member):
     r = dict(zip(keys, row))
     from . import runner
     alive, began = runner.process_start(r["pid"])
-    r["alive"] = bool(alive) and r["state"] in ("running", "waiting", "stopping", "stopping-now") and not (
+    r["alive"] = bool(alive) and r["state"] in LIVE and not (
         r["pid_started"] and began and abs(began - r["pid_started"]) > 2)
     return r
 
 
-def claim_runner(store, org_id, project, member, mode, max_calls):
-    """Hold the seat's runner slot for this process: refused while another runner of the seat is alive."""
+def claim_runner(store, org_id, project, member, mode, max_calls, claim=None):
+    """Hold the seat's runner slot for this process: refused while another runner of the seat is alive. A runner that
+    op=run started takes over the slot op=run reserved for it (claim: the token it was started with), whichever
+    process id the platform gave it."""
     from . import runner
     ensure(store)
     alive, began = runner.process_start(os.getpid())
     with store.db() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT pid, pid_started, state FROM research_runners WHERE org_id=? AND project=? AND "
-                         "member=?", (org_id, project, member)).fetchone()
-        if row and row[0] != os.getpid() and row[2] in ("running", "waiting", "stopping", "stopping-now"):
+        row = db.execute("SELECT pid, pid_started, state, reason FROM research_runners WHERE org_id=? AND project=? "
+                         "AND member=?", (org_id, project, member)).fetchone()
+        reserved_for_me = bool(claim) and row is not None and row[2] == "starting" and row[3] == "starting:" + claim
+        if row and not reserved_for_me and row[0] != os.getpid() and row[2] in LIVE:
             other_alive, other_began = runner.process_start(row[0])
             if other_alive and not (row[1] and other_began and abs(other_began - row[1]) > 2):
                 raise OrgError("%s already has a runner (process %s): one runner per seat." % (member, row[0]))
@@ -742,12 +749,12 @@ def adopt_orphans(store, org, project, member, seat):
                         recovery=recovery_for("lost", ""))
 
 
-def run(store, org_id, project, member, mode="continuous", max_calls=None, sleep=time.sleep):
+def run(store, org_id, project, member, mode="continuous", max_calls=None, sleep=time.sleep, claim=None):
     """A seat's runner: call after call while the gate allows, until the work needs a person, the budget ends, it is
     stopped, or max_calls is reached. Each loop is one call; its state is in the ledger, so a new runner picks up
     where a dead one stopped."""
     ensure(store)
-    claim_runner(store, org_id, project, member, mode, max_calls)
+    claim_runner(store, org_id, project, member, mode, max_calls, claim)
     org = store.get(org_id)
     reason = ""
     made = 0
@@ -949,23 +956,43 @@ def start(store, org, member, a, by):
     if not proj or target not in (proj.get("seats") or {}):
         raise OrgError("%s has no call seat in project %s (the leader sets it with research op=project seats=...)."
                        % (target, project))
-    seat_config(proj, target)
+    seat = seat_config(proj, target)
     current = runner_row(store, org["id"], project, target)
     if current and current["alive"]:
         raise OrgError("%s already has a runner (process %s, %s)." % (target, current["pid"], current["state"]))
+    held = research_budget.holds(store, org, project, target, seat["account"])
+    if held:
+        raise OrgError("%s's calls are held: %s. Nothing was started; they start again once the hold is lifted "
+                       "(research op=resume)." % (target, "; ".join(held)))
     mode = "continuous" if not a.get("once") else "once"
     max_calls = int(a.get("max_calls") or 0) or None
     if runner.detach_allowed() and not os.environ.get("RELIC_RESEARCH_INLINE"):
         python = Path(sys.executable)
         if os.name == "nt" and python.with_name("pythonw.exe").exists():
             python = python.with_name("pythonw.exe")
+        token = secrets.token_hex(8)
         args = [str(python), "-X", "utf8", str(runner.entry("research_run.py")), "--org", org["id"], "--project",
-                project, "--member", target, "--mode", mode] + (["--max-calls", str(max_calls)] if max_calls else [])
+                project, "--member", target, "--mode", mode, "--claim", token] + (
+            ["--max-calls", str(max_calls)] if max_calls else [])
         log = runner.runs_dir() / ("research-%s-%s.log" % (org["id"], target))
-        with open(log, "a", encoding="utf-8") as out:
+        # The slot is reserved before the runner exists, in the same transaction as the check: a second op=run, or
+        # anyone reading the seat, sees this runner starting at once, never the one that ended before it.
+        with store.db() as db, open(log, "a", encoding="utf-8") as out:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT pid, pid_started, state FROM research_runners WHERE org_id=? AND project=? AND "
+                             "member=?", (org["id"], project, target)).fetchone()
+            if row and row[2] in LIVE:
+                other_alive, other_began = runner.process_start(row[0])
+                if other_alive and not (row[1] and other_began and abs(other_began - row[1]) > 2):
+                    raise OrgError("%s already has a runner (process %s, %s)." % (target, row[0], row[2]))
             proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                     creationflags=(runner.NO_WINDOW | 0x00000200) if os.name == "nt" else 0,
                                     start_new_session=os.name != "nt", env=runner.detached_env())
+            _, began = runner.process_start(proc.pid)
+            db.execute("INSERT OR REPLACE INTO research_runners(org_id, project, member, pid, pid_started, mode, state, "
+                       "reason, started_at, heartbeat, calls, max_calls, ended_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (org["id"], project, target, proc.pid, began, mode, "starting", "starting:" + token,
+                        time.time(), time.time(), 0, max_calls, None))
         return {"member": target, "runner": proc.pid, "mode": mode, "max_calls": max_calls}
     return run(store, org["id"], project, target, mode, max_calls, sleep=None)  # inline (a test run): never waits
 
