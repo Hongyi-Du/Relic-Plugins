@@ -4,7 +4,7 @@ import CoreGraphics
 
 final class VectorPathTests: XCTestCase {
     func testAllProductionIconAssetsParseIntoNonemptyFinitePaths() throws {
-        XCTAssertEqual(ReferenceIcons.paths.count, 41)
+        XCTAssertEqual(ReferenceIcons.paths.count, 42)  // 42: "lab", the research workbench
         for (name, source) in ReferenceIcons.paths {
             let path = try VectorPath.parse(source), box = path.boundingBoxOfPath
             XCTAssertFalse(path.isEmpty, name)

@@ -194,11 +194,18 @@ def seed_research(store, org: dict, count: int = RESEARCH_RESULTS) -> dict:
     untrusted verifier and a budget reading. Through the kernel's own research tool, like members would."""
     from relic_core import api, research, research_budget, research_calls
     oid, members = org["id"], org["members"]
-    lead = "synthetic-secretary-0"
-    actors = {}
-    for member in members[1:7]:
-        actors[member] = "synthetic-research-" + member
-        store.join(actors[member], oid, member)
+    record = store.get(oid)
+
+    def carrier(member):
+        """The seat's own session, or a synthetic one joined for it (both profiles name their sessions differently)."""
+        actor = (record["members"].get(member) or {}).get("carrier")
+        if not actor:
+            actor = "synthetic-research-" + member
+            store.join(actor, oid, member)
+        return actor
+
+    lead = carrier(record.get("leader") or members[0])
+    actors = {member: carrier(member) for member in members[1:7]}
 
     def call(actor, op, **a):
         return api.call(store, "research", dict(a, op=op, actor=actor))
@@ -269,7 +276,7 @@ def main():
     from app import web
     store, fixture = seed(folder, args.seed, args.profile)
     fixture["monitor_sessions"] = seed_sessions()
-    fixture["research"] = seed_research(store, fixture["orgs"][0])
+    fixture["research"] = seed_research(store, max(fixture["orgs"], key=lambda org: len(org["members"])))
     app, server = web.serve(0, store)
     fixture.update(port=app.port, token=app.token, instance=app.instance, pid=os.getpid(), home=os.environ["RELIC_HOME"],
                    monkey_trigger=str(folder / "monkey-enabled"), idle_trigger=str(folder / "idle-enabled"),
