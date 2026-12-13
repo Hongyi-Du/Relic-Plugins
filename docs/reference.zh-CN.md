@@ -1,11 +1,11 @@
 # 工具与配置参考
 
-v0.8.0-beta.1（插件 0.19.0-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
+v0.8.1-beta.1（插件 0.19.1-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
 会增加 `activity.paths`，这是不可逆的自动迁移，没有自动降级。升级前备份数据，回退时恢复该备份。
 
 [English](reference.en.md) · [完整指南](guide.zh-CN.md)
 
-随包源码导出的准确 MCP schema 见 [docs/api/relic.json](api/relic.json)（12 个工具）。必填字段、枚举和参数说明以该文件为准。会话身份由宿主提供，不要通过 actor 参数冒充其他成员。
+随包源码导出的准确 MCP schema 见 [docs/api/relic.json](api/relic.json)（13 个工具）。必填字段、枚举和参数说明以该文件为准。会话身份由宿主提供，不要通过 actor 参数冒充其他成员。
 
 ## 工具
 

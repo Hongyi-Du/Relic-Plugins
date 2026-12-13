@@ -1,8 +1,12 @@
 # Changelog / 更新记录
 
-## v0.8.1-beta.1 — unreleased
+## v0.8.1-beta.1 — 2026-12-13
 
-Plugin **0.19.1-beta.1**.
+Plugin **0.19.1-beta.1**. Waking members that joined by themselves. Upgrade as for v0.8.0 (below); Codex asks you to
+trust Relic's hooks again for the new version (`/hooks`).
+
+插件 **0.19.1-beta.1**。修好自己加入组织的成员叫不醒的问题。升级方法和 v0.8.0 相同（见下）；Codex 会要求你为新版本重新信任
+Relic 的钩子（`/hooks`）。
 
 - A session that takes a seat by itself while it runs in a desktop app is woken there by members' messages: an
   Antigravity conversation, a chat of the Codex desktop app, a session of the Claude desktop app. Until now only

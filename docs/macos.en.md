@@ -1,7 +1,7 @@
-# macOS Apple silicon guide — v0.8.0-beta.1
+# macOS Apple silicon guide — v0.8.1-beta.1
 
-**v0.8.0-beta.1 (plugin 0.19.0-beta.1) ships the native SwiftUI Relic App for Apple silicon as a preview.**
-Windows and macOS share one engine and release version. `relic-native-macos-v0.8.0-beta.1.zip` holds an unsigned,
+**v0.8.1-beta.1 (plugin 0.19.1-beta.1) ships the native SwiftUI Relic App for Apple silicon as a preview.**
+Windows and macOS share one engine and release version. `relic-native-macos-v0.8.1-beta.1.zip` holds an unsigned,
 not notarized `Relic.app` with the engine inside (`Contents/Resources/engine`); Python, Node.js and signed-in hosts
 are external prerequisites. CI builds and unit-tests the App, but it has not been tried on a real Mac yet;
 HaochenGu's real-Mac observations were made on the v0.4.1-based port. See the [validation record](validation.md).

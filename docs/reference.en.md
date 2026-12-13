@@ -1,12 +1,12 @@
 # Tools and configuration reference
 
-v0.8.0-beta.1 (plugin 0.19.0-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
+v0.8.1-beta.1 (plugin 0.19.1-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
 from before v0.7 adds `activity.paths`: an irreversible automatic schema migration with no automatic downgrade. Back
 up before upgrading; restore that backup to roll back.
 
 [中文](reference.zh-CN.md) · [User guide](guide.en.md)
 
-The exact MCP schemas are exported from the shipped code in [docs/api/relic.json](api/relic.json) (12 tools). Required fields, enums and descriptions in that file are authoritative. The host supplies session identity; never imitate another member by passing an actor override.
+The exact MCP schemas are exported from the shipped code in [docs/api/relic.json](api/relic.json) (13 tools). Required fields, enums and descriptions in that file are authoritative. The host supplies session identity; never imitate another member by passing an actor override.
 
 ## Tools
 
