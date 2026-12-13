@@ -1,6 +1,12 @@
 # Changelog / 更新记录
 
-## Unreleased
+## v0.8.2-beta.1 — 2026-12-13
+
+Plugin **0.19.2-beta.1**. The Monitor no longer freezes the Windows App. Upgrade as for v0.8.0 (below); Codex asks
+you to trust Relic's hooks again for the new version (in the Codex app: Plugins, Relic, Trust all).
+
+插件 **0.19.2-beta.1**。「运行监控」不再把 Windows 版 App 卡死。升级方法和 v0.8.0 相同（见下）；Codex 会要求你为新版本
+重新信任 Relic 的钩子（Codex 桌面版：插件 → Relic → 全部信任）。
 
 - The monitor (运行监控) no longer stops the Relic App when many sessions have used tokens. It names every session
   that works or is stopped, the busiest of the rest up to 40 member sessions and 20 others, and one line for the

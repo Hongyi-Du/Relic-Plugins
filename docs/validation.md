@@ -1,5 +1,23 @@
 # Validation / 验证记录
 
+## v0.8.2-beta.1 — 2026-12-13
+
+PR #50 on `main` `8887295` (the release of v0.8.1-beta.1) plus the release commit (guides, changelog, this record).
+Plugin 0.19.2-beta.1. The Monitor names a bounded list of sessions; the Windows and macOS panels show the rest as one
+line, and the Windows panel builds its rows a few at a time.
+
+| Check | Result |
+| --- | --- |
+| The failure itself | On 2026-12-13 the Windows App stopped answering when the person opened the Monitor (Windows Application Hang event 1002 at 10:44:59Z). The live view listed 642 sessions (36 with a seat, 606 without) and drew them all again every 5 seconds. Replayed on a copy of that computer's stores: `/api/monitor` was 412 KB with 642 rows before the change and 48 KB with 36 + 20 rows and one line for the other 581 after it |
+| PR #50 Validate and Native apps | Validate (run 49104798093): `scripts/check.py` on windows-2025 with Python 3.11 and 3.13, macos-15 with 3.11, macos-26 with 3.13. Native apps (run 49104798162): WinUI build, tests and unsigned installer; SwiftUI build, tests and app bundle; element contracts; reference parity. All passed |
+| Responsiveness, workflows phase | Run 49104717161 on `bc4f82e` (this release's code; the next commit changes only versions), Windows: the large fixture at 100% and the person-shape fixture at 100% and 150% each open the Monitor over 650 seeded sessions without a seat and stay for one 5-second refresh; 20 are named and 630 come as one line, and no UI stall exceeds 250 ms. The first attempt of person-shape at 150% stalled 261 ms while loading its first organization, before reaching the Monitor; its rerun passed (88 of 88 actions, worst UI stall 126 ms), and `main` without this change passed the same phase (run 49105859694) |
+| Windows native App | Not clicked through before the release: the person was using the App. It is to be clicked on the person's computer after the install |
+| macOS native App | Built and unit-tested in CI only; not yet run on a real Mac. Published as a preview |
+
+本版修好了「运行监控」打开后把 Windows 版 App 卡死的问题。在出问题的那台电脑的数据副本上重放过：改之前面板一次收到 642 行，
+改之后是 36 + 20 行加一行汇总。CI 的响应速度测试新增：在 650 个没有席位的会话上打开运行监控并停留一次 5 秒刷新，界面每次
+卡顿不超过 250 毫秒。macOS App 只在 CI 里构建和跑过单元测试，还没在真实 Mac 上运行过。
+
 ## v0.8.1-beta.1 — 2026-12-13
 
 PR #48 on `main` `b2e18d7` (the release of v0.8.0-beta.1) plus the release commit (guides, changelog, this record).
