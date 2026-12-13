@@ -60,7 +60,8 @@ TOOLS = [
          {"name": S, "purpose": S, "member": S, "role": S, "governance": {"enum": ["leader", "peer"]}},
          ["name", "purpose", "member"]),
     tool("join", "Join an organization as a member (a seat). Joining an existing seat makes you its new carrier: you "
-         "inherit its role, tasks and the organization's protocols, but not the previous carrier's private notes.",
+         "inherit its role, tasks and the organization's protocols, but not the previous carrier's private notes. A "
+         "session in a desktop app (Antigravity, Codex, Claude) can be woken there by members' messages from then on.",
          {"org_id": S, "member": S, "role": S}, ["org_id", "member"]),
     tool("status", "Your view of the organization: members and roles, active protocols, proposals to vote on, review "
          "requests, tasks, documents, reflection due, unread messages. With org: an organization below yours as seen "
@@ -74,6 +75,8 @@ TOOLS = [
          "reads and answers it in the Relic App. Messages persist and are delivered to "
          "recipients at their next tool call. With auto-wake on (the default), a recipient whose seat has a configured "
          "session gets a turn automatically to handle it (a Codex chat open in the Codex desktop app gets it there). "
+         "When no turn starts for a recipient, the result says not_woken with the reason (auto-wake is off there, a "
+         "session Relic cannot start): tell the person when you need that answer soon, instead of waiting. "
          "A message sent in the last automatically started turn of an exchange is kept but wakes nobody (its result "
          "says wakes_nobody): the recipient reads it at its next turn, and keep-going, where it is on, hands it over "
          "once the organization has been quiet. "

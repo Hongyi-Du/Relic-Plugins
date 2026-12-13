@@ -28,6 +28,12 @@ def _pause_text(what, pause):
                                                      (pause.get("reason") or "no reason given")[:200], end)
 
 
+def _off_text(switch):
+    """" since <time> (reason given: ...)" of a switch that is off without a pause (Store.switched_off)."""
+    return (" since " + switch["at"] if switch.get("at") else "") + (
+        " (reason given: %s)" % switch["reason"][:200] if switch.get("reason") else "")
+
+
 def pause_lines(store, org, member):
     """Pauses that touch this member, and the member's questions to the person that are running."""
     lines = []
@@ -127,7 +133,15 @@ def render(store, org, member, unread_count=None, full=True):
     documents_above = _documents_above(above) if full else ""
     if org.get("auto_wake", True):
         lines.append("Auto-wake is on: a member you message gets a turn in its own session automatically when that seat "
-                     "has a configured session and is idle; others read it at their next tool call.")
+                     "has a configured session and is idle; others read it at their next tool call. The message's "
+                     "result names the recipients nothing wakes, and why (not_woken).")
+        if not seat.get("auto_wake", True) and not seat.get("pause"):  # pause_lines tells of a pause
+            lines.append("Your own seat's auto-wake is off%s: messages to you wait for your next turn."
+                         % _off_text(store.switched_off(org, member)))
+    elif not org.get("pause"):
+        lines.append("Auto-wake is off in this organization%s: a message to a member here starts no turn; its recipient "
+                     "reads it at its next tool call or its next turn of its own. If an answer is needed soon, tell "
+                     "the person that auto-wake is off here." % _off_text(store.switched_off(org)))
     keep = _drive_line(org, member, above)
     if keep:
         lines.append(keep)

@@ -99,6 +99,15 @@ def codex_parent(carrier):
     return carrier.split("/", 1)[0]
 
 
+def carrier_config(carrier):
+    """The start settings a session has without anyone setting them: an Antigravity conversation is always reached in
+    its app. {} for any other session (sessions.start_config looks where it runs when it takes its seat)."""
+    if not str(carrier or "").startswith("antigravity:"):
+        return {}
+    from . import runner
+    return runner.default_config("antigravity")
+
+
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -1051,9 +1060,13 @@ class Store:
 
     def seat_config(self, org_id, member, org=None):
         """How Relic starts turns of a seat: its own config, else (an ex officio seat, a subgroup seat) the config of
-        the seat its session holds elsewhere, its main seat first."""
+        the seat its session holds elsewhere, its main seat first. An Antigravity conversation that joined by itself
+        under a Relic that set nothing (see start_settings) is reached in its app all the same."""
+        org = org or self.get(org_id)
         source = self.config_source(org_id, member, org)
-        return (source[0]["members"][source[1]].get("config") or {}) if source else {}
+        if source:
+            return source[0]["members"][source[1]].get("config") or {}
+        return carrier_config(((org.get("members") or {}).get(member) or {}).get("carrier"))
 
     def config_source(self, org_id, member, org=None):
         """(organization, member) of the seat whose config starts this seat's turns (see seat_config): the seat
@@ -1756,6 +1769,7 @@ class Store:
         if target.get("surface") == "acp" and any(o["id"] != org_id for o, _, _ in self.seats_of(actor)):
             raise OrgError("%s runs inside the Relic App; a session that holds another seat cannot take it." % member)
         replaced = None
+        start = self.start_settings(actor, org_id, target)
         with self.change(org_id) as (org, db):
             if org["status"] != "active":
                 raise OrgError("Organization is not active.")
@@ -1790,6 +1804,9 @@ class Store:
                                 {"carriers": seat["carriers"], "from_harness": previous, "to_harness": harness})
                 if role:
                     seat["role"] = role
+            if start and (seat.get("config") or {}) == target:  # nobody set the seat up meanwhile
+                seat["config"] = start
+                self._event(db, org_id, member, "member.configured", {k: v for k, v in start.items() if k != "env"})
             self._bind(db, actor, org_id, member, main=self._holds(db, actor, org_id))
             if replaced and replaced != actor:
                 self._unbind(db, replaced, org_id)
@@ -1798,6 +1815,41 @@ class Store:
             self.sync_offices(org_id)  # the leader's session takes its ex officio seats too
         return {"org_id": org_id, "member": member, "role": self.get(org_id)["members"][member]["role"],
                 "carrier_replaced": bool(replaced)}
+
+    def start_settings(self, actor, org_id, seat_config):
+        """What a session taking a seat by itself brings for a seat that says nothing of how to start its turns, or
+        says it for another harness (sessions.start_config: which desktop app runs the session). None when the person
+        set the seat up for this harness, or the session starts like another seat it holds (config_source)."""
+        own = seat_config.get("harness")
+        if seat_config.get("surface") == "acp" or own == harness_of(actor):
+            return None
+        if not seat_config and any((org["members"].get(name) or {}).get("config")
+                                   for org, name, _ in self.seats_of(actor) if org["id"] != org_id):
+            return None
+        from . import sessions
+        try:
+            start = sessions.start_config(actor)
+        except Exception:  # not knowing where a session runs never keeps it from its seat
+            return None
+        return dict(start, **({} if own else seat_config)) if start else None
+
+    def learn_start(self, org_id, members):
+        """Recipients of a message whose seats say nothing of how to start their turns, because their sessions sat down
+        before join looked (or before they left a trace on this computer): look now, so that this message wakes them
+        instead of waiting for a turn of their own (2026-12-09: OrgBench's lead and an Antigravity member were both
+        asked to end keep-going, and it ran on for two days)."""
+        org = self.get(org_id)
+        for member in members:
+            seat = org["members"].get(member) or {}
+            carrier, own = seat.get("carrier"), seat.get("config") or {}
+            start = self.start_settings(carrier, org_id, own) if carrier else None
+            if not start:
+                continue
+            with self.change(org_id) as (fresh, db):
+                seat = fresh["members"].get(member) or {}
+                if seat.get("carrier") == carrier and (seat.get("config") or {}) == own:
+                    seat["config"] = start
+                    self._event(db, org_id, member, "member.configured", {k: v for k, v in start.items() if k != "env"})
 
     # ---------------- human operations (Relic App) ----------------
     def add_seat(self, org_id, member, role="", config=None):
@@ -1851,6 +1903,10 @@ class Store:
                                                                   **({"channel": channel} if channel else {}),
                                                                   **({"reply_to": root} if root else {})))
         self._answer_asks(org_id, root or cur.lastrowid, body, cur.lastrowid)
+        try:
+            self.learn_start(org_id, recipients)
+        except Exception:  # the message is written either way
+            pass
         return cur.lastrowid
 
     def pending_count(self, org_id, member):
@@ -2192,9 +2248,8 @@ class Store:
                 reached.append(place)
             if reached:
                 result["delivered_orgs"] = list(dict.fromkeys(reached))
-        last = self._last_hop_note(hop, recipients)
-        if last:
-            result["wakes_nobody"] = last
+        self._tell_wakes(result, hop, recipients, [(org["id"], [r for r in recipients if r not in external])] +
+                         [(place, [other]) for place, other in (external[r] for r in recipients if r in external)])
         away = self.person_away() if HUMAN in recipients else None
         if away:  # nobody reads it now: the sender does not stop to wait for an answer
             from . import i18n
@@ -2236,10 +2291,40 @@ class Store:
                         {"what": "message", "org": target["id"], "name": target["name"], "way": way,
                          "id": cur.lastrowid, "to": recipients})
         result = dict({"message_id": cur.lastrowid, "to": recipients, "org_id": target["id"]}, **thread)
+        self._tell_wakes(result, hop, recipients, [(target["id"], recipients)])
+        return result
+
+    def _tell_wakes(self, result, hop, recipients, places):
+        """What the sender learns about waking: that the message wakes nobody (the last turn of an exchange), or which
+        recipients auto-wake cannot reach and why (wake.not_woken). places: [(organization id, its members)]."""
         last = self._last_hop_note(hop, recipients)
         if last:
             result["wakes_nobody"] = last
-        return result
+            return
+        from . import wake
+        notes = []
+        try:
+            for org_id, members in places:
+                self.learn_start(org_id, members)
+                notes.append(wake.not_woken(self, self.get(org_id), members))
+        except Exception:  # the message is sent: a note that cannot be made never fails it
+            return
+        notes = list(dict.fromkeys(n for n in notes if n))
+        if notes:
+            result["not_woken"] = " ".join(notes)
+
+    def switched_off(self, org, member=None):
+        """{"at", "reason"} of the switch that keeps auto-wake off in org, or for its member's seat: its pause, else
+        the event that turned it off."""
+        holder = org if member is None else org["members"].get(member) or {}
+        if holder.get("pause"):
+            return {"at": holder["pause"].get("at") or "", "reason": holder["pause"].get("reason") or ""}
+        kind, who = ("organization.auto_wake", ()) if member is None else ("member.auto_wake", (member,))
+        with self.db() as db:
+            row = db.execute("SELECT at, body FROM events WHERE org_id=? AND kind=?%s ORDER BY seq DESC LIMIT 1" %
+                             (" AND member=?" if who else ""), (org["id"], kind) + who).fetchone()
+        body = json.loads(row[1] or "{}") if row else {}
+        return {"at": row[0], "reason": body.get("reason") or ""} if body.get("on") is False else {"at": "", "reason": ""}
 
     @staticmethod
     def _last_hop_note(hop, recipients):
