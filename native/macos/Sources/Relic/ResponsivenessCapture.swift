@@ -307,6 +307,7 @@ import RelicCore
             case "neworg": m.sheet = .create
             case "member": m.openMemberForm()
             case "tasks", "protocols": m.openDetails(action["name"].text)
+            case "research": m.sheet = .research
             default: throw RelicError.message("Unknown dialog in performance manifest")
             }
             try await settleConversation(m); result["responder_open"] = responder(window)

@@ -46,7 +46,7 @@ def server_keys():
     for path in list((ROOT / "app").glob("*.py")) + list((ROOT / "relic_core").glob("*.py")):
         text = path.read_text(encoding="utf-8")
         keys |= set(re.findall(r'(?<![\w.])(?:i18n\.t|_t|t)\(\s*"([a-z][A-Za-z0-9_.]+)"', text))
-        keys |= set(re.findall(r'"((?:view|hub|api|naming|fs|harness|chatgpt)\.[a-z0-9_.]+)"', text))
+        keys |= set(re.findall(r'"((?:view|hub|api|naming|fs|harness|chatgpt|findings|wb)\.[a-z0-9_.]+)"', text))
     return keys
 
 

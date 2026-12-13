@@ -240,6 +240,27 @@ TOOLS = [
          "call, and a call a rule denies has no request: it is done another way.",
          {"op": {"enum": ["list", "approve"]}, "request_id": S, "note": S, "org": SEAT},
          ["op"]),
+    tool("research", "Research projects: versioned results with their scope and evidence, how they relate (depends, "
+         "cites, revises, refutes, verifies, adopts), blind rounds (submit or review independently, then reveal and "
+         "cross-review), verification Relic runs itself (Lean and other checkers), seats that run as one-shot model "
+         "calls with budgets and recovery, and the project's memory for new sessions. Start with op=brief (what holds, "
+         "what was refuted or failed and why, open gaps, what waits for you); op=help explains every op.",
+         {"op": {"enum": ["help", "brief", "submit", "revise", "withdraw", "read", "list", "graph", "link", "review",
+                          "adopt", "round", "verify", "checks", "project", "run", "stop", "calls", "pause", "resume",
+                          "budget", "report", "export"]},
+          "project": S, "ref": S, "kind": S, "title": S, "statement": S, "scope": S,
+          "body": S, "evidence": SL, "gaps": SL, "depends_on": SL, "cites": SL, "revises": S, "files": SL, "note": S,
+          "to": S, "verdict": {"enum": ["accept", "return", "refute", "comment"]}, "counterexample": S,
+          "into": S, "action": S, "members": SL, "targets": SL, "reveal": S, "round": S, "task": S, "verifier": S,
+          "member": S, "account": S, "once": {"type": "boolean"}, "max_calls": {"type": "integer"},
+          "stop_running": {"type": "boolean"}, "reason": S, "until": S, "retract": {"type": "boolean"},
+          "reading": {"type": "object"}, "refresh": {"type": "boolean"}, "path": S, "state": S, "level": S,
+          "owner": S, "around": S, "depth": {"type": "integer"}, "limit": {"type": "integer"},
+          "problem": S, "statement_text": S, "statement_lean": S, "rules": S, "review": {"type": "object"},
+          "access": {"type": "object"},
+          "verifiers": {"type": "object"}, "seats": {"type": "object"}, "budget": {"type": "object"},
+          "workspace": S, "status": S, "org": SEAT},
+         ["op"]),
     tool("slack", "Read the person's Slack, read-only, once the person has connected it in the Relic App (Settings, "
          "Slack): the background the person would otherwise have to explain. op=search {query, limit?, cursor?} finds "
          "messages (a question in plain words, or key words; at most 20 a call, cursor pages on); op=history {channel, "
@@ -251,7 +272,7 @@ TOOLS = [
          {"op": {"enum": ["search", "history", "thread", "channels"]}, "query": S, "channel": S, "ts": S,
           "limit": {"type": "integer"}, "cursor": S, "oldest": S, "latest": S, "org": SEAT}, ["op"]),
 ]
-SEATED_ONLY = {"inbox", "episode", "review", "trajectory", "slack"}  # org names a seat of the caller, nothing else
+SEATED_ONLY = {"inbox", "episode", "review", "trajectory", "slack", "research"}  # org names a seat of the caller
 KNOWN = {t["name"] for t in TOOLS}
 
 
@@ -294,7 +315,7 @@ def call(store, name, args, meta=None):
         raise OrgError("Unknown tool " + str(name))
     actor = actor_of(args, meta, store)
     result = handle_call(store, name, args, actor)
-    if name in ("message", "trajectory", "group", "create"):
+    if name in ("message", "trajectory", "group", "create", "research"):
         try:
             wake.dispatch_for_actor(store, actor)  # recipients with an idle configured session get a turn now
             if isinstance(result, dict) and result.get("org_id"):  # written in another organization
@@ -407,6 +428,9 @@ def handle_call(store, name, args, actor):
         raise OrgError("trajectory ops: request, answer, list.")
     if name == "slack":
         return slack.tool_call(store, actor, args)
+    if name == "research":
+        from . import research_tool
+        return research_tool.call(store, actor, args)
     raise OrgError("Unknown tool " + name)
 
 

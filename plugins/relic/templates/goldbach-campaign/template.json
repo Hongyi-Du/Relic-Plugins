@@ -1,0 +1,141 @@
+{
+ "format": "relic.template/1",
+ "id": "goldbach-campaign",
+ "version": "1.0.0",
+ "name": {"zh-CN": "哥德巴赫联合攻关", "en-US": "Goldbach joint campaign"},
+ "description": {
+  "zh-CN": "多个模型分工攻一道数学题：正向推导、反例搜索、独立审查、Lean 验证和研究记录。先各自独立交，再揭示、交叉审查；成果有版本和来源，被反驳的连带重审，只有核验能提高等级；按你的额度上限和周重置边界停。",
+  "en-US": "Several models work one mathematical problem together: derivation, counterexample search, independent review, Lean verification and the research record. Members submit independently, then reveal and cross-review; results carry versions and sources, a refutation marks what builds on it for re-review, only verification raises a result's level, and calls stop at your budget and the weekly reset."
+ },
+ "requires": {"relic": "0.9.0-beta.1"},
+ "organization": {
+  "name": {"zh-CN": "{problem} 联合攻关", "en-US": "{problem}: joint campaign"},
+  "purpose": {
+   "zh-CN": "攻关题目：{problem}。原命题（冻结，谁也不改）：{statement_text}。只交可独立核查的数学和 Lean；草稿不是结论；不付费、不对外发布、不碰别人的账户。",
+   "en-US": "Problem: {problem}. Original statement (frozen): {statement_text}. Deliver only mathematics and Lean others can check; a draft is not a result; no payments, no publishing, nobody else's accounts."
+  },
+  "governance": "leader"
+ },
+ "roles": [
+  {"key": "lead", "member": "lead", "leader": true, "mode": "session", "harness_hint": "claude-code",
+   "title": {"zh-CN": "项目负责人", "en-US": "Project lead"},
+   "duties": {"zh-CN": "拆题、分派、开盲审轮次、决定采用哪些成果、管预算和暂停；不替别人判自己的成果。", "en-US": "Splits the problem, assigns work, opens blind rounds, decides which results to adopt, keeps the budget and pauses."}},
+  {"key": "prover", "member": "prover", "mode": "calls", "harness_hint": "antigravity",
+   "title": {"zh-CN": "正向推导", "en-US": "Derivation"},
+   "duties": {"zh-CN": "每次只推进一个引理：写清命题、适用范围和证明，能写 Lean 就附 Lean。", "en-US": "Advances one lemma per call: statement, scope and proof, with Lean where possible."},
+   "max_chars": 1600},
+  {"key": "skeptic", "member": "skeptic", "mode": "calls", "harness_hint": "claude-code", "independent_of": ["prover"],
+   "title": {"zh-CN": "反例搜索", "en-US": "Counterexample search"},
+   "duties": {"zh-CN": "专找最可能失效的估计：检验边界情形和小数值，找到反例就写成 counterexample 并给出可核查的数值。", "en-US": "Hunts the estimates most likely to fail: boundary cases and small values; a counterexample comes with numbers anyone can check."},
+   "max_chars": 1200},
+  {"key": "reviewer", "member": "reviewer", "mode": "calls", "harness_hint": "codex", "independent_of": ["prover", "skeptic"],
+   "title": {"zh-CN": "独立审查", "en-US": "Independent review"},
+   "duties": {"zh-CN": "逐行核查别人的成果：通过、退回或反驳，每条都写明查了什么；不审自己的。", "en-US": "Checks others' results line by line: accept, return or refute, saying what was checked; never one's own."},
+   "max_chars": 1200},
+  {"key": "lean", "member": "formalizer", "mode": "session", "harness_hint": "claude-code", "independent_of": ["prover"],
+   "title": {"zh-CN": "Lean 验证", "en-US": "Lean verification"},
+   "duties": {"zh-CN": "把关键引理写成不含 sorry、不改题、不加公理的 Lean，交给 Relic 的核验器跑。", "en-US": "Formalizes key lemmas in Lean without sorry, changed statements or extra axioms, and has Relic's verifier check them."}},
+  {"key": "recorder", "member": "recorder", "mode": "session", "harness_hint": "claude-code",
+   "title": {"zh-CN": "研究记录", "en-US": "Research record"},
+   "duties": {"zh-CN": "整理成果关系图、纠错链和失败记录，定期出报告；只记录，不拦工作。", "en-US": "Keeps the result graph, correction chains and failure records in order and writes the reports; records, never blocks."}}
+ ],
+ "protocols": [
+  {"title": {"zh-CN": "草稿不是结论", "en-US": "A draft is not a result"},
+   "rationale": {"zh-CN": "攻关中草稿和已证结论容易混淆。", "en-US": "Drafts and proven results got mixed up in earlier campaigns."},
+   "guidance": {"zh-CN": "提交时写清适用范围；只有 Relic 核验或负责人记录的外部确认能提高等级；引用一律写版本号（F3@2）。", "en-US": "State the scope of every result; only Relic's verification or an external confirmation the lead records raises its level; cite by version (F3@2)."},
+   "trigger": {"zh-CN": "提交、引用或采用成果时", "en-US": "When submitting, citing or adopting a result"}},
+  {"title": {"zh-CN": "先独立，再交叉", "en-US": "Independent first, then cross-review"},
+   "rationale": {"zh-CN": "多个模型互相看了再答，会彼此带偏。", "en-US": "Models that read each other before answering pull each other along."},
+   "guidance": {"zh-CN": "关键问题开盲审轮次：各自独立提交，揭示后再交叉审查；审查人不判自己的成果。", "en-US": "Open a blind round for key questions: submit independently, cross-review after the reveal; nobody judges their own result."},
+   "trigger": {"zh-CN": "分派关键问题或审查时", "en-US": "When assigning a key question or a review"}},
+  {"title": {"zh-CN": "一次只推进一个引理", "en-US": "One lemma at a time"},
+   "rationale": {"zh-CN": "一次要整题的长输出曾超出模型输出上限，拆成单引理后恢复。", "en-US": "Asking for the whole problem in one answer exceeded a model's output limit; single lemmas worked."},
+   "guidance": {"zh-CN": "每次调用只交一个引理、一个反例检查或一份审查；超出输出上限就再拆小，保留原失败记录。", "en-US": "Each call delivers one lemma, one counterexample check or one review; split smaller after an output-limit failure and keep the failure on record."},
+   "trigger": {"zh-CN": "分派或运行一次性调用时", "en-US": "When assigning work or running calls"}},
+  {"title": {"zh-CN": "被反驳的连带重审", "en-US": "Re-review what builds on a refuted result"},
+   "rationale": {"zh-CN": "适用范围过宽的辅助估计被小数值反例否定后，依赖它的结论都要重看。", "en-US": "When an over-broad auxiliary estimate fell to a small counterexample, everything built on it had to be rechecked."},
+   "guidance": {"zh-CN": "标了「需重审」的成果先复查再用；不要重复已被否定或失败的路线，除非写明这次有什么不同。", "en-US": "Recheck results marked for re-review before using them; do not repeat refuted or failed routes unless you say what is different."},
+   "trigger": {"zh-CN": "使用或引用成果前", "en-US": "Before using or citing a result"}},
+  {"title": {"zh-CN": "不改题、不加公理、不留 sorry", "en-US": "No changed statement, no extra axioms, no sorry"},
+   "rationale": {"zh-CN": "能编译的 Lean 草稿仍可能含占位证明或悄悄改了题设。", "en-US": "Lean that compiles can still hide a placeholder proof or a changed statement."},
+   "guidance": {"zh-CN": "Lean 目标定理和它用到的定义冻结；核验器拒绝 sorry、admit、native_decide、多余公理和改动过的题设。", "en-US": "The Lean target and the definitions it uses are frozen; the verifier rejects sorry, admit, native_decide, extra axioms and changed statements."},
+   "trigger": {"zh-CN": "写 Lean 或请求核验时", "en-US": "When writing Lean or asking for verification"}},
+  {"title": {"zh-CN": "按额度和周重置边界停", "en-US": "Stop at the budget and the weekly reset"},
+   "rationale": {"zh-CN": "多个账户、本机并发和真实额度各有限制。", "en-US": "Accounts, local concurrency and real quotas each have limits."},
+   "guidance": {"zh-CN": "调用按真实余量和你设的上限中更紧的那个调度；到周重置边界就停，不进入新一周；暂停只停相关部分，写明原因和恢复条件。", "en-US": "Calls run by the tighter of the real allowance and your limit; at the weekly reset they stop; a pause stops only what it concerns, with its reason and end."},
+   "trigger": {"zh-CN": "启动、暂停或恢复调用时", "en-US": "When starting, pausing or resuming calls"}}
+ ],
+ "documents": {
+  "项目章程": {
+   "zh-CN": "# {problem} 联合攻关\n\n## 原命题（冻结）\n\n{statement_text}\n\n## 规则\n\n- 成果都进 Relic 的 research 工具，写清适用范围，引用写版本号。\n- 关键问题先独立提交（盲审轮次），揭示后交叉审查。\n- Lean 目标定理及其定义冻结；不加公理、不留 sorry。\n- 被反驳或撤回的成果，依赖它的都要重审；失败的路线写成 failure，别人就不会再走一遍。\n- 不付费、不对外发布、不登录别人的账户。\n",
+   "en-US": "# {problem}: joint campaign\n\n## Original statement (frozen)\n\n{statement_text}\n\n## Rules\n\n- Every result goes into Relic's research tool with its scope; cite by version.\n- Key questions are answered independently first (blind rounds), then cross-reviewed.\n- The Lean target and its definitions are frozen; no axioms, no sorry.\n- What builds on a refuted or withdrawn result is re-reviewed; failed routes are recorded as failures.\n- No payments, no publishing, nobody else's accounts.\n"
+  },
+  "工作手册": {
+   "zh-CN": "# 工作手册\n\n- 开工先读 `research op=brief`：哪些成立、哪些被否定及原因、还有哪些缺口、哪些在等你。\n- 交成果：`research op=submit kind=claim|counterexample|gap|failure|candidate title=... statement=... scope=...`。\n- 审查：`research op=review ref=F3@1 verdict=accept|return|refute|comment body=...`（反驳时附 counterexample=F#）。\n- 修正自己的：`research op=revise ref=F3 note=改了什么`；修正别人的：`research op=submit revises=F3 ...`。\n- 核验：`research op=verify ref=F5 verifier=lean`，结论由 Relic 记下（失败、拒绝、改题、局部通过、完整目标通过）。\n- 负责人：`research op=round action=open` 开盲审，`research op=run member=prover` 跑一次性调用席位，`research op=pause` 暂停，`research op=report` 出报告。\n",
+   "en-US": "# Handbook\n\n- Start with `research op=brief`.\n- Submit: `research op=submit kind=claim|counterexample|gap|failure|candidate title=... statement=... scope=...`.\n- Review: `research op=review ref=F3@1 verdict=accept|return|refute|comment body=...`.\n- Revise your own: `research op=revise ref=F3 note=...`; correct someone else's: `research op=submit revises=F3 ...`.\n- Verify: `research op=verify ref=F5 verifier=lean`.\n- Lead: `research op=round`, `research op=run`, `research op=pause`, `research op=report`.\n"
+  }
+ },
+ "tasks": [
+  {"role": "lead", "title": {"zh-CN": "拆题：列出关键引理和最可能失效的估计（写成 gap 或 claim）", "en-US": "Split the problem: the key lemmas and the estimates most likely to fail (as gaps or claims)"}},
+  {"role": "skeptic", "title": {"zh-CN": "检验最可能失效的辅助估计的边界情形", "en-US": "Check the boundary cases of the auxiliary estimates most likely to fail"}},
+  {"role": "lean", "title": {"zh-CN": "准备 Lean 工程，让核验器跑通离线示例", "en-US": "Prepare the Lean project and have the verifier pass the offline example"}}
+ ],
+ "project": {
+  "id": "main",
+  "title": {"zh-CN": "{problem}", "en-US": "{problem}"},
+  "problem": {"zh-CN": "{problem}", "en-US": "{problem}"},
+  "rules": {
+   "zh-CN": "原命题冻结。一次只交一个引理。草稿不是结论：写清适用范围，等级只由核验提高。不要重复已被否定或失败的路线。",
+   "en-US": "The statement is frozen. One lemma at a time. A draft is not a result: state its scope; only verification raises its level. Do not repeat refuted or failed routes."
+  },
+  "review": {"mode": "blind", "reveal": "all"},
+  "access": {"read": ["*"], "write": ["*"]},
+  "verifiers": {
+   "lean": {"kind": "lean", "command": ["lake", "env", "lean", "{file}"], "cwd": "{lean_project}", "timeout": 3600},
+   "lean-core": {"kind": "lean", "command": ["lean", "{file}"], "cwd": "", "timeout": 600}
+  },
+  "budget": {"defaults": {"stop_at_reset": true, "max_concurrent": 1, "five_hour_floor": 5}}
+ },
+ "setup": [
+  {"key": "problem", "kind": "text", "required": true,
+   "label": {"zh-CN": "题目", "en-US": "Problem"},
+   "help": {"zh-CN": "公开的题目，一句话。", "en-US": "The public problem, in one line."},
+   "example": "小偶数的哥德巴赫验证（离线示例）"},
+  {"key": "statement_text", "kind": "text", "required": true,
+   "label": {"zh-CN": "原命题", "en-US": "Original statement"},
+   "help": {"zh-CN": "冻结的原命题，用文字写全。", "en-US": "The frozen statement, in words."},
+   "example": "4 到 100 之间的每个偶数都是两个素数之和。"},
+  {"key": "statement_lean", "kind": "lean", "required": false,
+   "label": {"zh-CN": "Lean 目标（定义加目标定理，证明留空）", "en-US": "Lean target (definitions and the target theorem, proof left out)"},
+   "help": {"zh-CN": "核验器逐字比对这些定义和目标定理的陈述；改了就判为改题。", "en-US": "The verifier compares these definitions and the target's statement word for word."},
+   "example": "见 examples/offline/target.lean"},
+  {"key": "lean_project", "kind": "folder", "required": false,
+   "label": {"zh-CN": "Lean 工程目录", "en-US": "Lean project folder"},
+   "help": {"zh-CN": "用 Mathlib 时填带 lakefile 的工程；只用 Lean 核心库可留空，用 lean-core 核验器。", "en-US": "A Lake project when you use Mathlib; leave empty for core Lean and the lean-core verifier."},
+   "example": ""},
+  {"key": "workspace", "kind": "folder", "required": true,
+   "label": {"zh-CN": "工作区", "en-US": "Workspace"},
+   "help": {"zh-CN": "你自己的文件夹；每个席位一个子目录，彼此分开。", "en-US": "Your own folder; one subfolder per seat, kept apart."},
+   "example": "goldbach-ws（你自己的文件夹的完整路径）"},
+  {"key": "seats", "kind": "seats", "required": true,
+   "label": {"zh-CN": "可用模型", "en-US": "Models"},
+   "help": {"zh-CN": "每个角色的客户端（claude-code、codex、antigravity）、模型和方式（session 会话 / calls 一次性调用）；模型少时用 same_as 把角色并到另一个席位，导入时会提示哪些审查不再独立。", "en-US": "Each role's client, model and mode; merge roles with same_as and the preview names the reviews that are no longer independent."},
+   "example": {"lead": {"harness": "claude-code", "model": "claude-opus-5-5", "mode": "session"},
+               "prover": {"harness": "antigravity", "model": "gemini-4-neon-xhigh", "mode": "calls"},
+               "skeptic": {"harness": "claude-code", "model": "claude-fable-5-2", "mode": "calls"},
+               "reviewer": {"harness": "codex", "model": "gpt-6.1-sol", "mode": "calls"},
+               "lean": {"harness": "claude-code", "model": "claude-opus-5-5", "mode": "session"},
+               "recorder": {"same_as": "lead"}}},
+  {"key": "budget", "kind": "budget", "required": true,
+   "label": {"zh-CN": "预算", "en-US": "Budget"},
+   "help": {"zh-CN": "每个账户：本周开始时已用多少（baseline）、本项目最多再用多少百分点（allow）、本周重置时间（reset）。到上限或重置边界就停；读不到用量时有上限的调用会等着。Claude 的用量要你同意用 Claude Code 的登录去查（reader: oauth）。", "en-US": "Per account: used at the start (baseline), how many more points this project may use (allow), the weekly reset. Calls stop at the limit or the reset; without a reading, limited calls wait. Reading Claude's use needs your consent to ask with Claude Code's login (reader: oauth)."},
+   "example": {"claude": {"baseline": 10, "allow": 30, "reset": "2026-12-20T00:00:00Z", "reader": "oauth"},
+               "antigravity:gemini": {"baseline": 20, "allow": 40, "reset": "2026-12-20T00:00:00Z"},
+               "codex": {"baseline": 10, "allow": 20, "reset": "2026-12-20T00:00:00Z"}}}
+ ],
+ "examples": [
+  {"path": "examples/offline", "title": {"zh-CN": "离线示例：小偶数的哥德巴赫验证（只用 Lean 核心库）", "en-US": "Offline example: Goldbach for small even numbers (core Lean only)"}},
+  {"path": "examples/case-n3", "title": {"zh-CN": "纠错案例：过宽的辅助估计 → N=3 反例 → 修正稿（待验证）", "en-US": "Correction case: an over-broad estimate, the N=3 counterexample, the revision (pending verification)"}}
+ ],
+ "quickstart": {"zh-CN": "README.zh-CN.md", "en-US": "README.en.md"}
+}

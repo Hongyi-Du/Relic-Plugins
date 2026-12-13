@@ -1,0 +1,347 @@
+[
+ {
+  "kind": "subtitle",
+  "id": "research-subtitle",
+  "text": "哥德巴赫样例 · 小偶数验证"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-0",
+  "text": "Problem: 小偶数的哥德巴赫验证"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-1",
+  "text": "Original statement (frozen, digest dab6c9b32128): 每个大于 2 的偶数 N ≤ 60 都是两个素数之和"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-2",
+  "text": "Review: blind (each one submits alone; they review each other after the reveal)"
+ },
+ {
+  "kind": "summary",
+  "id": "research-summary-3",
+  "text": "Results 2 · verified 0 · refuted 0 · to re-review 0 · sealed 0 · open blind rounds 1 · verifier commands waiting for your trust 1"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-pause",
+  "text": "Pause new calls"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-pause-now",
+  "text": "Pause and stop running calls"
+ },
+ {
+  "kind": "action",
+  "id": "research-action-report",
+  "text": "Write the report"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-pauses",
+  "text": "Pauses"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-pause-1",
+  "text": "Member skeptic",
+  "dot": "stopped"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-pause-1-line-0",
+  "text": "Paused by lead just now: 样例：先停这个成员"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-pause-1-action-resume",
+  "text": "Resume"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-seats",
+  "text": "Members"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-lead",
+  "text": "lead",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-lead-badge-0",
+  "text": "unknown"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-lead-badge-1",
+  "text": "Claude Code"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-lead-line-0",
+  "text": "Model asked for: unknown · model that answered: unknown"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-prover",
+  "text": "prover",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-prover-badge-0",
+  "text": "unknown"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-prover-badge-1",
+  "text": "Claude Code"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-prover-line-0",
+  "text": "Model asked for: unknown · model that answered: unknown"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-seat-skeptic",
+  "text": "skeptic · 反例搜索",
+  "dot": "error"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-skeptic-badge-0",
+  "text": "one-shot calls"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-seat-skeptic-badge-1",
+  "text": "fake"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-0",
+  "text": "Duties: 找反例"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-1",
+  "text": "Model asked for: fake-model · model that answered: unknown"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-2",
+  "text": "Last call C1 (round 1): failed, 9 minutes ago"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-3",
+  "text": "Output limit: 12000 tokens"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-4",
+  "text": "Error (max_output): API Error: Claude's response exceeded the 12000 output token maximum."
+ },
+ {
+  "kind": "line",
+  "id": "research-row-seat-skeptic-line-5",
+  "text": "Recovery: 下一次只证一个引理"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-seat-skeptic-action-run",
+  "text": "Run once"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-items",
+  "text": "Results"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-item-F2",
+  "text": "F2@1  N = 3",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F2-badge-0",
+  "text": "counterexample"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F2-badge-1",
+  "text": "not verified"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-item-F2-line-0",
+  "text": "counterexample · submitted · not verified · lead · just now"
+ },
+ {
+  "kind": "more-toggle",
+  "id": "research-row-item-F2-more",
+  "text": "more"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-item-F1",
+  "text": "F1@2  辅助估计",
+  "dot": "idle"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F1-badge-0",
+  "text": "claim"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-item-F1-badge-1",
+  "text": "not verified"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-item-F1-line-0",
+  "text": "claim · submitted · not verified · prover · just now"
+ },
+ {
+  "kind": "more-toggle",
+  "id": "research-row-item-F1-more",
+  "text": "more"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-chains",
+  "text": "Correction chains"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-chain-1",
+  "text": "F1@1  辅助估计",
+  "dot": "error"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-chain-1-line-0",
+  "text": "refuted: lead refuted (O1)"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-chain-1-line-1",
+  "text": "→ F1@2 (prover, submitted, not verified)"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-rounds",
+  "text": "Blind rounds"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-round-B1",
+  "text": "B1  Independent solving",
+  "dot": "working"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-round-B1-badge-0",
+  "text": "Independent solving"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-round-B1-badge-1",
+  "text": "Open"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-round-B1-line-0",
+  "text": "0 of 1 done: (none)"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-round-B1-line-1",
+  "text": "Opened by lead just now"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-round-B1-action-reveal",
+  "text": "Reveal"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-checks",
+  "text": "Verification"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-verifier-lean",
+  "text": "Verifier lean",
+  "dot": "warn"
+ },
+ {
+  "kind": "badge",
+  "id": "research-row-verifier-lean-badge-0",
+  "text": "Waiting for your trust"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-verifier-lean-line-0",
+  "text": "Command: lean {file}"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-verifier-lean-line-1",
+  "text": "Read the command before you trust it; checks with it do not run until then"
+ },
+ {
+  "kind": "row-action",
+  "id": "research-row-verifier-lean-action-trust",
+  "text": "Trust this command"
+ },
+ {
+  "kind": "section",
+  "id": "research-section-budget",
+  "text": "Budget"
+ },
+ {
+  "kind": "row",
+  "id": "research-row-budget-fake",
+  "text": "Account fake",
+  "dot": "done"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-0",
+  "text": "41.5% of the week used; resets 2026-12-16 09:00"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-1",
+  "text": "Reading from manual, just now"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-2",
+  "text": "Limit: up to 60% of the week"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-3",
+  "text": "At most 1 call(s) at a time on this account"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-4",
+  "text": "This project on this account: 1 call(s), 0 tokens (reviews, coordination and retries included)"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-5",
+  "text": "Calls may start now · 18.5% left"
+ }
+]

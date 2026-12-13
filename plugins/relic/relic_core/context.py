@@ -231,6 +231,13 @@ def render(store, org, member, unread_count=None, full=True):
     if any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
         lines.append(WAY_PAST)
     lines += pause_lines(store, org, member)
+    try:  # an organization with research results: where its memory is
+        from .research import summary_line
+        research_line = summary_line(store, org, member)
+    except Exception:
+        research_line = ""
+    if research_line:
+        lines.append(research_line)
     for ref, title, kinds, latest in store.check_trouble(org):
         if time.time() - latest < RECENT_TROUBLE:
             lines.append("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
