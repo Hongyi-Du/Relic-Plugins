@@ -1,6 +1,6 @@
 # 工具与配置参考
 
-v0.8.1-beta.1（插件 0.19.1-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
+v0.8.2-beta.1（插件 0.19.2-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
 会增加 `activity.paths`，这是不可逆的自动迁移，没有自动降级。升级前备份数据，回退时恢复该备份。
 
 [English](reference.en.md) · [完整指南](guide.zh-CN.md)
