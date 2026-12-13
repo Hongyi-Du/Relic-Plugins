@@ -1,6 +1,6 @@
 # Relic user guide
 
-**v0.8.1-beta.1, plugin 0.19.1-beta.1: the native Relic App (WinUI 3 on Windows, SwiftUI on macOS Apple silicon) around one engine.** Windows is the tested platform; the macOS App is a preview not yet tried on a real Mac (see [validation](validation.md)).
+**v0.8.2-beta.1, plugin 0.19.2-beta.1: the native Relic App (WinUI 3 on Windows, SwiftUI on macOS Apple silicon) around one engine.** Windows is the tested platform; the macOS App is a preview not yet tried on a real Mac (see [validation](validation.md)).
 
 [中文](guide.zh-CN.md) · [Windows](windows.en.md) · [macOS](macos.en.md) · [Reference](reference.en.md)
 
