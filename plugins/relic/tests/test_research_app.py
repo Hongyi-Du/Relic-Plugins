@@ -4,6 +4,7 @@ person's actions (trust a verifier, pause and resume, reveal a round, write the 
 imported from the App."""
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -126,6 +127,52 @@ class Workbench(unittest.TestCase):
         self.assertEqual((claude["gate_ok"], claude["gate_reason"]), (False, "ceiling"))
         code, out = self.call("/api/org/%s/research/item?ref=F1" % self.oid)
         self.assertEqual(out["reviews"][0]["verdict_label"], "反驳")
+
+    def test_the_view_both_apps_draw_has_every_text_in_the_persons_words(self):
+        self.r(LEAD, "project", review={"mode": "blind", "reveal": "leader"},
+               seats={"prover": {"harness": "fake", "model": "m1", "duties": "一次一个引理"}},
+               verifiers={"lean": {"kind": "lean", "command": ["lean", "{file}"]}})
+        self.r(PROVER, "submit", title="Base", statement="for all N", body="by induction")
+        self.r(LEAD, "submit", kind="counterexample", title="N = 3", statement="4 > 3")
+        self.r(LEAD, "review", ref="F1", verdict="refute", counterexample="F2", body="fails at N = 3")
+        self.r(PROVER, "revise", ref="F1", statement="for all N > 3", note="N = 3 excluded")
+        self.r(LEAD, "round", action="open", members=["prover"], reveal="leader")
+        self.r(LEAD, "pause", scope="member", member="prover", reason="测试")
+        research_budget.record(self.store, "fake", "week", 12.5, time.time() + 86400, "manual")
+        code, out = self.call("/api/org/%s/research" % self.oid)
+        self.assertEqual(code, 200, out)
+        v = out["view"]
+        self.assertEqual([s["id"] for s in v["sections"]], ["pauses", "seats", "items", "chains", "rounds", "checks",
+                                                         "budget"])
+        rows = {r["id"]: r for s in v["sections"] for r in s["rows"]}
+        self.assertEqual(rows["seat-prover"]["dot"], "idle")  # a call seat that made no call yet
+        self.assertIn("要的模型：m1", " ".join(rows["seat-prover"]["lines"]))
+        self.assertEqual(rows["pause-1"]["actions"][0]["body"], {"project": "main", "scope": "member",
+                                                                 "member": "prover"})
+        self.assertTrue(any(line.startswith("被反驳") for line in rows["chain-1"]["lines"]), rows["chain-1"])
+        self.assertTrue(any("被 F2@1 反驳" == m or "被 O1 反驳" == m for m in rows["item-F1"]["more"])
+                        or any(m.startswith("修订") or m.startswith("lead：反驳") for m in rows["item-F1"]["more"]),
+                        rows["item-F1"]["more"])
+        self.assertEqual(rows["verifier-lean"]["actions"][0]["path"], "trust")
+        self.assertEqual(rows["round-B1"]["actions"][0]["path"], "reveal")
+        self.assertEqual([a["path"] for a in v["actions"]], ["pause", "pause", "report"])
+
+        def texts(node):
+            if isinstance(node, dict):
+                for k, value in node.items():
+                    if k not in ("id", "dot", "path", "body"):
+                        yield from texts(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from texts(value)
+            elif isinstance(node, str):
+                yield node
+        leaked = [t for t in texts(v) if re.search(r"\b(wb|findings|time)\.[a-z_.-]+", t)]
+        self.assertEqual(leaked, [])  # no word missing from the word list
+        for lang in ("en-US", "zh-CN"):
+            os.environ["RELIC_LANG"] = lang
+            english = research_views.snapshot(self.store, self.oid, lang)["view"]
+            self.assertEqual([t for t in texts(english) if re.search(r"\b(wb|findings|time)\.[a-z_.-]+", t)], [])
 
     def test_the_persons_actions(self):
         self.r(LEAD, "project", verifiers={"lean": {"kind": "lean", "command": ["lean", "{file}"]}})

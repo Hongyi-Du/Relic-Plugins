@@ -1,0 +1,299 @@
+{
+ "title": "Research workbench",
+ "subtitle": "哥德巴赫样例 · 小偶数验证",
+ "summary": [
+  "Problem: 小偶数的哥德巴赫验证",
+  "Original statement (frozen, digest dab6c9b32128): 每个大于 2 的偶数 N ≤ 60 都是两个素数之和",
+  "Review: blind (each one submits alone; they review each other after the reveal)",
+  "Results 2 · verified 0 · refuted 0 · to re-review 0 · sealed 0 · open blind rounds 1 · verifier commands waiting for your trust 1"
+ ],
+ "actions": [
+  {
+   "id": "pause",
+   "label": "Pause new calls",
+   "path": "pause",
+   "body": {
+    "project": "main",
+    "scope": "project",
+    "reason": "Paused by the person in the research workbench"
+   }
+  },
+  {
+   "id": "pause-now",
+   "label": "Pause and stop running calls",
+   "path": "pause",
+   "body": {
+    "project": "main",
+    "scope": "project",
+    "reason": "Paused by the person in the research workbench",
+    "stop_running": true
+   }
+  },
+  {
+   "id": "report",
+   "label": "Write the report",
+   "path": "report",
+   "body": {
+    "project": "main"
+   }
+  }
+ ],
+ "sections": [
+  {
+   "id": "pauses",
+   "title": "Pauses",
+   "rows": [
+    {
+     "id": "pause-1",
+     "dot": "stopped",
+     "title": "Member skeptic",
+     "badges": [],
+     "lines": [
+      "Paused by lead just now: 样例：先停这个成员"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "resume",
+       "label": "Resume",
+       "path": "resume",
+       "body": {
+        "project": "main",
+        "scope": "member",
+        "member": "skeptic"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "seats",
+   "title": "Members",
+   "rows": [
+    {
+     "id": "seat-lead",
+     "dot": "idle",
+     "title": "lead",
+     "badges": [
+      "unknown",
+      "Claude Code"
+     ],
+     "lines": [
+      "Model asked for: unknown · model that answered: unknown"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    },
+    {
+     "id": "seat-prover",
+     "dot": "idle",
+     "title": "prover",
+     "badges": [
+      "unknown",
+      "Claude Code"
+     ],
+     "lines": [
+      "Model asked for: unknown · model that answered: unknown"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    },
+    {
+     "id": "seat-skeptic",
+     "dot": "error",
+     "title": "skeptic · 反例搜索",
+     "badges": [
+      "one-shot calls",
+      "fake"
+     ],
+     "lines": [
+      "Duties: 找反例",
+      "Model asked for: fake-model · model that answered: unknown",
+      "Last call C1 (round 1): failed, 9 minutes ago",
+      "Output limit: 12000 tokens",
+      "Error (max_output): API Error: Claude's response exceeded the 12000 output token maximum.",
+      "Recovery: 下一次只证一个引理"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "run",
+       "label": "Run once",
+       "path": "run",
+       "body": {
+        "project": "main",
+        "member": "skeptic",
+        "once": true,
+        "max_calls": 1
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "items",
+   "title": "Results",
+   "rows": [
+    {
+     "id": "item-F2",
+     "dot": "idle",
+     "title": "F2@1  N = 3",
+     "badges": [
+      "counterexample",
+      "not verified"
+     ],
+     "lines": [
+      "counterexample · submitted · not verified · lead · just now"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": [
+      "Statement: D(3)=2，D(3)^2=4>3",
+      "F2@1 · lead · just now · submitted · not verified",
+      "Refutes F1@1"
+     ]
+    },
+    {
+     "id": "item-F1",
+     "dot": "idle",
+     "title": "F1@2  辅助估计",
+     "badges": [
+      "claim",
+      "not verified"
+     ],
+     "lines": [
+      "claim · submitted · not verified · prover · just now"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": [
+      "Statement: D(N)^2 ≤ 8 log N / log 3 + 1",
+      "Content: 对所有 N 成立",
+      "F1@1 · prover · just now · superseded · not verified",
+      "F1@2 · prover · just now · submitted · not verified · 修正上界",
+      "Refuted by F2@1",
+      "Refuted by O1",
+      "lead: refuted (O1) N = 3 时不成立"
+     ]
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "chains",
+   "title": "Correction chains",
+   "rows": [
+    {
+     "id": "chain-1",
+     "dot": "error",
+     "title": "F1@1  辅助估计",
+     "badges": [],
+     "lines": [
+      "refuted: lead refuted (O1)",
+      "→ F1@2 (prover, submitted, not verified)"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "rounds",
+   "title": "Blind rounds",
+   "rows": [
+    {
+     "id": "round-B1",
+     "dot": "working",
+     "title": "B1  Independent solving",
+     "badges": [
+      "Independent solving",
+      "Open"
+     ],
+     "lines": [
+      "0 of 1 done: (none)",
+      "Opened by lead just now"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "reveal",
+       "label": "Reveal",
+       "path": "reveal",
+       "body": {
+        "project": "main",
+        "round": "B1"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "checks",
+   "title": "Verification",
+   "rows": [
+    {
+     "id": "verifier-lean",
+     "dot": "warn",
+     "title": "Verifier lean",
+     "badges": [
+      "Waiting for your trust"
+     ],
+     "lines": [
+      "Command: lean {file}",
+      "Read the command before you trust it; checks with it do not run until then"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "trust",
+       "label": "Trust this command",
+       "path": "trust",
+       "body": {
+        "project": "main",
+        "verifier": "lean"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  },
+  {
+   "id": "budget",
+   "title": "Budget",
+   "rows": [
+    {
+     "id": "budget-fake",
+     "dot": "done",
+     "title": "Account fake",
+     "badges": [],
+     "lines": [
+      "41.5% of the week used; resets 2026-12-16 09:00",
+      "Reading from manual, just now",
+      "Limit: up to 60% of the week",
+      "At most 1 call(s) at a time on this account",
+      "Calls may start now · 18.5% left"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    }
+   ],
+   "empty": "None yet"
+  }
+ ]
+}
