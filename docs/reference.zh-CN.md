@@ -1,11 +1,11 @@
 # 工具与配置参考
 
-v0.8.2-beta.1（插件 0.19.2-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
+v0.9.0-beta.1（插件 0.20.0-beta.1）：Windows 与 Apple silicon macOS 共用一个引擎和同一套工具。v0.7 以前的库打开时
 会增加 `activity.paths`，这是不可逆的自动迁移，没有自动降级。升级前备份数据，回退时恢复该备份。
 
 [English](reference.en.md) · [完整指南](guide.zh-CN.md)
 
-随包源码导出的准确 MCP schema 见 [docs/api/relic.json](api/relic.json)（13 个工具）。必填字段、枚举和参数说明以该文件为准。会话身份由宿主提供，不要通过 actor 参数冒充其他成员。
+随包源码导出的准确 MCP schema 见 [docs/api/relic.json](api/relic.json)（14 个工具）。必填字段、枚举和参数说明以该文件为准。会话身份由宿主提供，不要通过 actor 参数冒充其他成员。
 
 ## 工具
 
@@ -24,6 +24,7 @@ Claude Code 中工具显示为 `mcp__plugin_relic_org__*`；Codex 中显示为 `
 | `review` | `list`、`approve`；`approve` 针对一个具体待处理的 `request_id`，在你核对后让另一位成员的调用放行一次（`note` 写你查了什么）。新请求一出现 Relic 就通知能批的人；谁也不能批自己的调用 |
 | `trajectory` | `request`、`answer`、`list`，经过批准的导出 |
 | `group` | `create {name, purpose, leader, parent?, members?}` 建子组；`close {org}`（子组负责人）；`reparent {parent, org?, reason}`、`leader {member, org?, reason}`、`dissolve {org?, reason}` 申请调整正式组织；`approve` / `deny {request_id, note}`（秘书长）；`list` |
+| `research` | `op`：`help`、`brief`、`submit`、`revise`、`withdraw`、`read`、`list`、`graph`、`link`、`review`、`adopt`、`round`、`verify`、`checks`、`project`、`run`、`stop`、`calls`、`pause`、`resume`、`budget`、`report`、`export`；带版本的成果、成果之间的关系和审查、盲审轮次、核验器、预算内的一次性调用和项目报告。见[科研协作说明](research.zh-CN.md) |
 | `panel` | 在人的屏幕上打开 Relic App |
 
 除 `create`、`join`、`panel` 外，每个工具都接受 `org`，写会话自己坐着的组织（id 或准确的名字）：这次调用以会话在那里的成员身份做事，这一轮结束前，会话的工具调用守那个组织的协议。`inbox` 带这样的 `org` 时只读那个席位的消息。不是主席位收到的消息显示为 `[msg 12 · <组织> from <发件人>]`。上下级、子组、秘书处和因职务席位见 [完整指南](guide.zh-CN.md#6-上级组织和下级组织)。
