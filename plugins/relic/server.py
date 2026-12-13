@@ -117,7 +117,8 @@ CODEX_HOOKS_SKIPPED = (
     " Codex is not running Relic's hooks in this session: after each Relic upgrade Codex skips them until the person "
     "approves them again. Until then new messages reach you only when you call a Relic tool, so call inbox at the "
     "start of each turn, and strict protocols are not checked on your tool calls. Mention it once to the person in "
-    "this chat: in Codex, run /hooks and trust the hooks of %s.")
+    "this chat: in the Codex app, open the plugin %s under Plugins and choose Trust all (or trust its hooks in Settings "
+    "→ Hooks); in the Codex CLI, run /hooks.")
 
 
 def codex_note():
