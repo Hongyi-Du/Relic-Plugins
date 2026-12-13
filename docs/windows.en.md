@@ -1,6 +1,6 @@
 # Windows installation
 
-This guide applies to v0.8.0-beta.1 (plugin 0.19.0-beta.1). The release's `Relic-Windows-0.8.0-beta.1-Setup.exe`
+This guide applies to v0.8.1-beta.1 (plugin 0.19.1-beta.1). The release's `Relic-Windows-0.8.1-beta.1-Setup.exe`
 installs the native App with its engine under `%LOCALAPPDATA%\Programs\Relic`; `scripts/install.py` in that folder
 adds the plugin to your hosts, as described below for an extracted package. Before upgrading, back up the data:
 a store from before v0.7 gains `activity.paths` irreversibly when opened; there is no automatic downgrade. Restore
