@@ -1,0 +1,299 @@
+{
+ "title": "科研工作台",
+ "subtitle": "哥德巴赫样例 · 小偶数验证",
+ "summary": [
+  "题目：小偶数的哥德巴赫验证",
+  "原命题（冻结，指纹 dab6c9b32128）：每个大于 2 的偶数 N ≤ 60 都是两个素数之和",
+  "审查方式：盲审（先各自独立提交，揭晓后再互审）",
+  "成果 2 · 已核验 0 · 被反驳 0 · 待复审 0 · 封存 0 · 进行中的盲审 1 · 待你信任的核验命令 1"
+ ],
+ "actions": [
+  {
+   "id": "pause",
+   "label": "暂停新调用",
+   "path": "pause",
+   "body": {
+    "project": "main",
+    "scope": "project",
+    "reason": "人在科研工作台暂停"
+   }
+  },
+  {
+   "id": "pause-now",
+   "label": "暂停并停下在跑的",
+   "path": "pause",
+   "body": {
+    "project": "main",
+    "scope": "project",
+    "reason": "人在科研工作台暂停",
+    "stop_running": true
+   }
+  },
+  {
+   "id": "report",
+   "label": "写报告",
+   "path": "report",
+   "body": {
+    "project": "main"
+   }
+  }
+ ],
+ "sections": [
+  {
+   "id": "pauses",
+   "title": "暂停",
+   "rows": [
+    {
+     "id": "pause-1",
+     "dot": "stopped",
+     "title": "成员 skeptic",
+     "badges": [],
+     "lines": [
+      "lead 刚刚暂停：样例：先停这个成员"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "resume",
+       "label": "恢复",
+       "path": "resume",
+       "body": {
+        "project": "main",
+        "scope": "member",
+        "member": "skeptic"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "seats",
+   "title": "成员",
+   "rows": [
+    {
+     "id": "seat-lead",
+     "dot": "idle",
+     "title": "lead",
+     "badges": [
+      "未知",
+      "Claude Code"
+     ],
+     "lines": [
+      "要的模型：未知 · 实际回答的模型：未知"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    },
+    {
+     "id": "seat-prover",
+     "dot": "idle",
+     "title": "prover",
+     "badges": [
+      "未知",
+      "Claude Code"
+     ],
+     "lines": [
+      "要的模型：未知 · 实际回答的模型：未知"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    },
+    {
+     "id": "seat-skeptic",
+     "dot": "error",
+     "title": "反例搜索",
+     "badges": [
+      "一次性调用",
+      "fake"
+     ],
+     "lines": [
+      "职责：找反例",
+      "要的模型：fake-model · 实际回答的模型：未知",
+      "最近一次调用 C1（第 1 轮）：失败，9 分钟前",
+      "输出上限：12000 token",
+      "错误（max_output）：API Error: Claude's response exceeded the 12000 output token maximum.",
+      "处理：下一次只证一个引理"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "run",
+       "label": "运行一次",
+       "path": "run",
+       "body": {
+        "project": "main",
+        "member": "skeptic",
+        "once": true,
+        "max_calls": 1
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "items",
+   "title": "成果",
+   "rows": [
+    {
+     "id": "item-F2",
+     "dot": "idle",
+     "title": "F2@1  N = 3",
+     "badges": [
+      "反例",
+      "未核验"
+     ],
+     "lines": [
+      "反例 · 已提交 · 未核验 · lead · 刚刚"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": [
+      "命题：D(3)=2，D(3)^2=4>3",
+      "F2@1 · lead · 刚刚 · 已提交 · 未核验",
+      "反驳 F1@1"
+     ]
+    },
+    {
+     "id": "item-F1",
+     "dot": "idle",
+     "title": "F1@2  辅助估计",
+     "badges": [
+      "命题",
+      "未核验"
+     ],
+     "lines": [
+      "命题 · 已提交 · 未核验 · prover · 刚刚"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": [
+      "命题：D(N)^2 ≤ 8 log N / log 3 + 1",
+      "内容：对所有 N 成立",
+      "F1@1 · prover · 刚刚 · 已被新版本取代 · 未核验",
+      "F1@2 · prover · 刚刚 · 已提交 · 未核验 · 修正上界",
+      "被 F2@1 反驳",
+      "被 O1 反驳",
+      "lead：反驳（O1）N = 3 时不成立"
+     ]
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "chains",
+   "title": "纠错链",
+   "rows": [
+    {
+     "id": "chain-1",
+     "dot": "error",
+     "title": "F1@1  辅助估计",
+     "badges": [],
+     "lines": [
+      "被反驳：lead 反驳（O1）",
+      "→ F1@2（prover，已提交，未核验）"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "rounds",
+   "title": "盲审轮次",
+   "rows": [
+    {
+     "id": "round-B1",
+     "dot": "working",
+     "title": "B1  独立求解",
+     "badges": [
+      "独立求解",
+      "进行中"
+     ],
+     "lines": [
+      "已交 0/1：（无）",
+      "lead 刚刚开启"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "reveal",
+       "label": "揭晓",
+       "path": "reveal",
+       "body": {
+        "project": "main",
+        "round": "B1"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "checks",
+   "title": "核验",
+   "rows": [
+    {
+     "id": "verifier-lean",
+     "dot": "warn",
+     "title": "核验命令 lean",
+     "badges": [
+      "待你信任"
+     ],
+     "lines": [
+      "命令：lean {file}",
+      "读过命令再信任；信任之前，用它的核验不会运行"
+     ],
+     "warn": "",
+     "actions": [
+      {
+       "id": "trust",
+       "label": "信任这条命令",
+       "path": "trust",
+       "body": {
+        "project": "main",
+        "verifier": "lean"
+       }
+      }
+     ],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  },
+  {
+   "id": "budget",
+   "title": "预算",
+   "rows": [
+    {
+     "id": "budget-fake",
+     "dot": "done",
+     "title": "账户 fake",
+     "badges": [],
+     "lines": [
+      "本周已用 41.5%，2026-12-16 09:00 重置",
+      "读数来自 manual，刚刚",
+      "上限：本周用到 60% 为止",
+      "同一账户同时最多 1 个调用",
+      "现在可以调用 · 还能用 18.5%"
+     ],
+     "warn": "",
+     "actions": [],
+     "more": []
+    }
+   ],
+   "empty": "还没有"
+  }
+ ]
+}
