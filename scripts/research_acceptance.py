@@ -378,7 +378,7 @@ def main():
     rep = result_a.get("report", {})
     step("A: the report is written", rep.get("chars", 0) > 500, rep.get("sections"))
     shutil.copy(rep["export"], out / "user-a-export.json") if rep.get("export") else None
-    shutil.copy(rep["report"], out / "user-a-report.md") if rep.get("report") else None
+    shutil.copy(rep["path"], out / "user-a-report.md") if rep.get("path") else None
     package = Path(spec["package"])
     step("A: the template is exported", package.is_file(), result_a.get("export"))
 
