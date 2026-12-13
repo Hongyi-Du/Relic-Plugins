@@ -96,8 +96,11 @@ def _unavailable(seat, call_seat, harness, lang):
     return ""
 
 
-def budget_rows(store, proj, lang, now):
-    accounts = set((proj.get("budget") or {}).get("accounts") or {})
+def budget_rows(store, proj, lang, now, used=None):
+    """Per account: the real readings and the limit, what the gate says now, and what this project used there
+    (used: research_report.resources' by_account, reviews, coordination and retries included)."""
+    used = used or {}
+    accounts = set((proj.get("budget") or {}).get("accounts") or {}) | set(used)
     for name in (proj.get("seats") or {}):
         try:
             accounts.add(research_calls.seat_config(proj, name)["account"])
@@ -116,6 +119,8 @@ def budget_rows(store, proj, lang, now):
                      "max_concurrent": rule.get("max_concurrent"), "reader": rule.get("reader") or "",
                      "gate_ok": gate["ok"], "gate_reason": gate["reason"], "gate_detail": gate["detail"],
                      "left": gate["left"], "unknown": week is None or gate["reason"] == "unknown",
+                     "project_calls": (used.get(account) or {}).get("calls", 0),
+                     "project_tokens": (used.get(account) or {}).get("tokens", 0),
                      "reader_failure": (research_budget.reader_failure(account) or {}).get("error") or ""})
     return rows
 
@@ -132,6 +137,7 @@ def snapshot(store, org_id, lang=None, project=None):
     listing = research.items(store, org, HUMAN, {"project": proj["id"], "limit": 500})["items"]
     data = research_report.collect(store, org, proj["id"])
     chains = research_report.chains(data)
+    spent = research_report.resources(data)
     checks = [c for c in research_verify.checks(store, org_id, limit=200)
               if c["target"].partition("@")[0] in {i["ref"].partition("@")[0] for i in listing}]
     with research.connect(store) as db:
@@ -161,7 +167,8 @@ def snapshot(store, org_id, lang=None, project=None):
             "counts": counts, "seats": seat_rows(store, org, proj, lang, now), "items": items,
             "edges": [e for e in data["links"] if e["dst"].partition("@")[0] in {i["ref"].partition("@")[0] for i in items}],
             "chains": chains, "rounds": rounds, "checks": checks, "verifiers": verifiers,
-            "budget": budget_rows(store, proj, lang, now),
+            "budget": budget_rows(store, proj, lang, now, spent["by_account"]),
+            "overhead_share": spent["overhead_share"], "verification_seconds": spent["verification_seconds"],
             "pauses": research_budget.active_pauses(store, org_id, proj["id"], now), "at": now}
     snap["view"] = view(store, org, snap, lang or person_language(), now)
     return snap
@@ -264,6 +271,9 @@ def view(store, org, snap, lang, now):
     summary.append(_w("wb.counts", lang, results=counts["results"], verified=counts["verified"],
                       refuted=counts["refuted"], rereview=counts["rereview"], sealed=counts["sealed"],
                       rounds=counts["open_rounds"], untrusted=counts["untrusted"]))
+    if snap.get("overhead_share") is not None:  # the management overhead, as the report counts it
+        summary.append(_w("findings.report.overhead", lang, share="%d%%" % round(100 * snap["overhead_share"]),
+                          seconds=snap.get("verification_seconds") or 0))
     reason = _w("wb.paused_by_person", lang)
     actions = [_action("pause", _w("wb.pause_new", lang), {"project": pid, "scope": "project", "reason": reason}),
                _action("pause-now", _w("wb.pause_now", lang), {"project": pid, "scope": "project", "reason": reason,
@@ -507,6 +517,7 @@ def _budget_rows(snap, lang, now):
         lines.append(_w("wb.budget.ceiling", lang, ceiling=b["ceiling"]) if b["ceiling"] is not None
                      else _w("wb.budget.no_ceiling", lang))
         lines.append(_w("wb.budget.concurrency", lang, n=b["max_concurrent"] or 1))
+        lines.append(_w("wb.budget.project", lang, calls=b["project_calls"], tokens="{:,}".format(b["project_tokens"])))
         if b["gate_ok"]:
             lines.append(_w("wb.budget.ok", lang) + ((" · " + _w("wb.budget.left", lang, left=round(float(b["left"]), 1)))
                                                      if b["left"] is not None else ""))

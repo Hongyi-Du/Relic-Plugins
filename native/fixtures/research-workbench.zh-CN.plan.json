@@ -337,6 +337,11 @@
  {
   "kind": "line",
   "id": "research-row-budget-fake-line-4",
+  "text": "本项目在这个账户上：1 次调用，0 token（含审查、协调和重试）"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-5",
   "text": "现在可以调用 · 还能用 18.5%"
  }
 ]

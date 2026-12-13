@@ -337,6 +337,11 @@
  {
   "kind": "line",
   "id": "research-row-budget-fake-line-4",
+  "text": "This project on this account: 1 call(s), 0 tokens (reviews, coordination and retries included)"
+ },
+ {
+  "kind": "line",
+  "id": "research-row-budget-fake-line-5",
   "text": "Calls may start now · 18.5% left"
  }
 ]
