@@ -1,12 +1,13 @@
 # Relic · 公开内测版
 
-[English](README.md) · [项目网站](https://hongyidu.ai/relic/zh/plugins) · [下载 v0.8.2-beta.1](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.8.2-beta.1)
+[English](README.md) · [项目网站](https://hongyidu.ai/relic/zh/plugins) · [下载 v0.9.0-beta.1](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.9.0-beta.1)
 
 **让 Claude Code 与 Codex 组成能持续工作的智能体组织。** Relic 提供共同消息、文档、任务、episode 和组织协议；成员换人后，组织仍能保留共同工作和已经采纳的规则。先给出任务，再让成员协商分工，把反复出现的协作问题转化为共同约定。
 
-**v0.8.2-beta.1（插件 0.19.2-beta.1）**修好了「运行监控」：几百个会话用过 token 时，它不再把 Windows 版 App 卡死，
-只列正在工作的会话和最忙的一些，其余的合成一行。v0.8.1 修好了唤醒：自己加入组织的 Antigravity、Codex 桌面版和
-Claude 桌面版会话，收到消息会自动开一轮；发消息时对方叫不醒，会当场告诉发消息的人原因。v0.8.0 是原生 Relic App 的第一个发布版：Windows 用 WinUI 3，Apple silicon
+**v0.9.0-beta.1（插件 0.20.0-beta.1）**把科研协作做成了 Relic 自带的能力：成果带版本和证据，成果之间的关系成图；
+只能由别人审，也可以盲审；Lean 等核验器由 Relic 自己跑；一次性模型调用在预算内进行；App 里有科研工作台。组织可以
+存成模板让别人直接导入，自带的「哥德巴赫联合攻关」就是一个，见[科研协作说明](docs/research.zh-CN.md)。v0.8.2 修好了
+「运行监控」卡死 Windows 版 App 的问题，v0.8.1 让自己加入组织的桌面会话叫得醒。v0.8.0 是原生 Relic App 的第一个发布版：Windows 用 WinUI 3，Apple silicon
 macOS 用 SwiftUI，不用浏览器也不用 WebView，两端共用同一个 Python 引擎。成员现在还可以是 Antigravity 对话，
 以及 Kimi Code、DeepSeek Harness 会话（后两个由 Moonstring 贡献）；工作没做完时组织会持续推进，任务可以挂后台
 作业，「总览」和「运行监控」看得到也停得下在跑的东西，可以读 Slack 当背景，唤醒成员也修了很多问题。见[更新记录](CHANGELOG.md)。
@@ -16,10 +17,10 @@ Windows 是实测过的平台。macOS App 是预览版：CI 构建并跑过单�
 
 ## 安装
 
-**Windows：**从 [Release](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.8.2-beta.1) 下载
-`Relic-Windows-0.8.2-beta.1-Setup.exe` 并运行。它装在当前账户的 `%LOCALAPPDATA%\Programs\Relic`，不需要管理员
+**Windows：**从 [Release](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.9.0-beta.1) 下载
+`Relic-Windows-0.9.0-beta.1-Setup.exe` 并运行。它装在当前账户的 `%LOCALAPPDATA%\Programs\Relic`，不需要管理员
 权限，并在开始菜单和桌面加上 Relic。安装器没有签名，SmartScreen 可能先拦一下（「更多信息 → 仍要运行」）。
-`relic-native-windows-v0.8.2-beta.1.zip` 是不带安装器的同一个 App：解压到长期保留的目录，运行 `Relic.exe`。
+`relic-native-windows-v0.9.0-beta.1.zip` 是不带安装器的同一个 App：解压到长期保留的目录，运行 `Relic.exe`。
 见[原生安装说明](docs/native-install.md)。
 
 需要 **Python 3.11+**（App 的引擎靠它运行，安装包里不带）和已登录的 Claude Code 和/或 Codex。App 内的 ACP
@@ -39,7 +40,7 @@ python -X utf8 scripts/install.py --no-shortcut
 `activity.paths` 列，这个迁移没有自动降级，回退需恢复升级前备份。之后在已有 Claude Code 会话运行
 `/reload-plugins`，并重启 Codex。详见[完整指南](docs/guide.zh-CN.md)第 9 节。
 
-**macOS Apple silicon（预览版）：**下载 `relic-native-macos-v0.8.2-beta.1.zip`，解压后把 `Relic.app` 复制到
+**macOS Apple silicon（预览版）：**下载 `relic-native-macos-v0.9.0-beta.1.zip`，解压后把 `Relic.app` 复制到
 `~/Applications`。它没有签名和公证，第一次打开时 macOS 会要你确认。需要原生 arm64 Python 3.11+（App 内成员另需
 Node.js 22+）；不支持 Intel/Rosetta。插件安装器在 App 里面（`Relic.app/Contents/Resources/engine/scripts/install.py`）。
 见 [macOS 指南](docs/macos.zh-CN.md)。

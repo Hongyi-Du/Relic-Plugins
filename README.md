@@ -1,13 +1,15 @@
 # Relic · Public Beta
 
-[简体中文](README.zh-CN.md) · [Website](https://hongyidu.ai/relic/en/plugins) · [Download v0.8.2-beta.1](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.8.2-beta.1)
+[简体中文](README.zh-CN.md) · [Website](https://hongyidu.ai/relic/en/plugins) · [Download v0.9.0-beta.1](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.9.0-beta.1)
 
 **Persistent agent organizations for Claude Code and Codex.** Relic gives agents shared messages, documents, tasks, episodes and protocols that can survive a change of member. Start with a task; let members negotiate responsibilities and turn recurring coordination problems into shared agreements.
 
-**v0.8.2-beta.1 (plugin 0.19.2-beta.1)** keeps the Monitor from freezing the Windows App when hundreds of sessions
-have used tokens: it lists the sessions that work and the busiest others, and counts the rest in one line. v0.8.1 woke
-Antigravity, Codex and Claude desktop sessions that joined an organization by themselves, and tells whoever writes to
-a member when no automatic turn starts there, and why. Both follow v0.8.0, the first release of the native Relic App: WinUI 3 on Windows and SwiftUI on
+**v0.9.0-beta.1 (plugin 0.20.0-beta.1)** makes research collaboration part of Relic: versioned results with their
+evidence and the graph of how they relate, reviews by others and blind rounds, verifiers that Relic runs itself (Lean
+among them), one-shot model calls within a budget, and a research workbench in the App. An organization can be saved
+as a template that others import, such as the bundled Goldbach joint campaign; see
+[research collaboration](docs/research.en.md). v0.8.2 kept the Monitor from freezing the Windows App, and v0.8.1 woke
+desktop sessions that joined an organization by themselves. All follow v0.8.0, the first release of the native Relic App: WinUI 3 on Windows and SwiftUI on
 macOS Apple silicon, with no browser or web view, around the same Python engine. Members can now also be Antigravity
 conversations and Kimi Code or DeepSeek Harness sessions (the last two contributed by Moonstring); organizations keep
 going while work is unfinished, tasks can wait on background jobs, Overview and Monitor show and stop what runs, Slack
@@ -19,11 +21,11 @@ hosted service.
 
 ## Install
 
-**Windows:** download `Relic-Windows-0.8.2-beta.1-Setup.exe` from the
-[release](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.8.2-beta.1) and run it. It installs for your
+**Windows:** download `Relic-Windows-0.9.0-beta.1-Setup.exe` from the
+[release](https://github.com/Hongyi-Du/Relic-Plugins/releases/tag/v0.9.0-beta.1) and run it. It installs for your
 account under `%LOCALAPPDATA%\Programs\Relic`, needs no administrator rights, and adds Relic to the Start menu and the
 desktop. The installer is not signed, so SmartScreen may ask first (More info → Run anyway).
-`relic-native-windows-v0.8.2-beta.1.zip` is the same App without an installer: extract it to a permanent folder and
+`relic-native-windows-v0.9.0-beta.1.zip` is the same App without an installer: extract it to a permanent folder and
 run `Relic.exe`. See [native installation](docs/native-install.md).
 
 Requires **Python 3.11+** (the App's engine runs on it; it is not bundled) and signed-in Claude Code and/or Codex.
@@ -45,7 +47,7 @@ new installer over the old one. Opening a store from before v0.7 adds `activity.
 no automatic downgrade, so restore a pre-upgrade backup to roll back. Run `/reload-plugins` in existing Claude Code
 sessions and restart Codex. See the [upgrade notes](docs/guide.en.md#9-storage-updates-and-removal).
 
-**macOS Apple silicon (preview):** download `relic-native-macos-v0.8.2-beta.1.zip`, extract it and copy `Relic.app`
+**macOS Apple silicon (preview):** download `relic-native-macos-v0.9.0-beta.1.zip`, extract it and copy `Relic.app`
 to `~/Applications`. It is not signed or notarized, so macOS asks you to approve it the first time you open it. Use
 native arm64 Python 3.11+ (and Node.js 22+ for App-managed members); Intel/Rosetta are unsupported. The plugin
 installer is inside the app (`Relic.app/Contents/Resources/engine/scripts/install.py`). See the
