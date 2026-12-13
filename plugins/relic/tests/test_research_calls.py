@@ -33,6 +33,7 @@ class Calls(unittest.TestCase):
         os.environ["RELIC_RESEARCH_INLINE"] = "1"
         os.environ["RELIC_RESEARCH_FAKE_HARNESS"] = str(HARNESS)
         os.environ["ANTHROPIC_API_KEY"] = "sk-TEST-must-not-reach-the-client"
+        os.environ.update(RELIC_ORG="org_x", RELIC_MEMBER="lead")  # the starting session's seat, never the call's
         research_calls.POLL = 0.1
         self.store = Store()
         self.oid = self.store.create(LEAD, "Lab", "prove it", "lead")["id"]
@@ -91,6 +92,7 @@ class Calls(unittest.TestCase):
         self.assertIn("Rules of this call", sent["prompt"])
         self.assertIn("one lemma per call", sent["prompt"])
         self.assertNotIn("ANTHROPIC_API_KEY", sent["env_keys"])  # a key never reaches the client
+        self.assertFalse({"RELIC_ORG", "RELIC_MEMBER"} & set(sent["env_keys"]))
         self.assertIn("CLAUDE_CODE_MAX_OUTPUT_TOKENS", sent["env_keys"])
 
     def test_an_output_limit_failure_is_kept_and_the_next_call_proves_one_lemma(self):
@@ -172,6 +174,27 @@ class Calls(unittest.TestCase):
         self.assertEqual(item["kind"], "candidate")
         self.assertIn("candidate", out["reason"])
         self.assertTrue(any("full-proof candidate" in m for m in self.messages(HUMAN)))
+
+    def test_a_call_gets_what_it_is_to_judge_and_its_review_is_recorded_as_one(self):
+        lean = Path(self.tmp.name) / "whole.lean"
+        lean.write_text("theorem whole : True := trivial -- step 2 uses D(N)^2 <= N\n", encoding="utf-8")
+        self.r(LEAD, "submit", kind="candidate", title="Whole proof", statement="for all even N > 2",
+               body="Step 1 ... Step 2 bounds D(N)^2 by N.", files=[str(lean)])
+        self.plan({"kind": "ok", "text": "REVIEW F1@1 refute\nStep 2 fails at N = 3: D(3) = 2, so D(3)^2 = 4 > 3."})
+        self.run_once()
+        prompt = self.prompts()[0]["prompt"]
+        self.assertIn("Results of others you have not judged yet", prompt)
+        self.assertIn("Step 2 bounds D(N)^2 by N.", prompt)  # the text itself, not only its title
+        self.assertIn("step 2 uses D(N)^2 <= N", prompt)  # and its Lean file: a call cannot open files
+        [review] = research.read(self.store, self.store.get(self.oid), LEAD, {"ref": "F1"})["reviews"]
+        self.assertEqual((review["reviewer"], review["verdict"]), ("prover", "refute"))
+        self.assertIn("D(3)^2 = 4 > 3", review["body"])
+        self.assertEqual(research.read(self.store, self.store.get(self.oid), LEAD, {"ref": "F1"})["state"], "refuted")
+        self.assertEqual(self.calls()[0]["result"], review["id"])
+        self.plan({"kind": "ok", "text": "Lemma B\nproof"})
+        self.run_once()
+        self.assertNotIn("Whole proof", self.prompts()[-1]["prompt"].split("Results of others")[-1]
+                         if "Results of others" in self.prompts()[-1]["prompt"] else "")
 
     def test_blocked_becomes_an_open_gap(self):
         self.plan({"kind": "ok", "text": "BLOCKED: need the sieve bound for squares\n..."})
@@ -304,6 +327,17 @@ class Clients(unittest.TestCase):
                                    "usage": {"output_tokens": 9}}), encoding="utf-8")
         out = research_calls.parse_output("antigravity", agy)
         self.assertEqual((out["text"], out["session"], out["returned_model"]), ("An answer", "c-1", None))
+        # agy 1.5 wraps each event (recorded 2026-12-13 from agy 1.5.30, text shortened)
+        agy.write_text("\n".join(json.dumps(e) for e in [
+            {"event": "init", "conversation_id": "c-2", "init": {"model": "gemini-4-hydrogen-low"}},
+            {"event": "step_update", "step_update": {"conversation_id": "c-2", "step_index": 3, "state": "ACTIVE",
+                                                     "step_type": "agent_response", "text_delta": "No counter"}},
+            {"event": "result", "result": {"conversation_id": "c-2", "status": "SUCCESS",
+                                           "response": "No counterexample exists.\n", "usage": {"output_tokens": 729}}}]),
+            encoding="utf-8")
+        out = research_calls.parse_output("antigravity", agy)
+        self.assertEqual((out["text"], out["session"], out["usage"]["output_tokens"], out["error"]),
+                         ("No counterexample exists.\n", "c-2", 729, ""))
         self.assertEqual(research_calls.error_kind("API Error: Claude's response exceeded the 12000 output token "
                                                    "maximum."), "max_output")
         self.assertEqual(research_calls.error_kind("Failed to authenticate. API Error: 403 预扣费额度失败"), "auth")
