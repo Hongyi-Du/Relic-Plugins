@@ -58,7 +58,7 @@ TOOLS = [
     tool("create", "Create a new Relic organization and join it as its first member. Use when the human asks for an "
          "organization or team. governance 'leader' makes you leader; 'peer' means decisions by majority. Bring "
          "the other members up where the person can see them: sessions in the Claude or Codex desktop app (the "
-         "Relic App's 添加成员 starts them there by default where Relic can), never terminal or headless sessions "
+         "Relic App's Add member starts them there by default where Relic can), never terminal or headless sessions "
          "of your own (claude -p, codex exec), which the person cannot find in Claude or Codex.",
          {"name": S, "purpose": S, "member": S, "role": S, "governance": {"enum": ["leader", "peer"]}},
          ["name", "purpose", "member"]),

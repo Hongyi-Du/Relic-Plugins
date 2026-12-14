@@ -2,8 +2,10 @@
 automatic wake-up).
 
 --new creates the seat's session: a fresh Claude Code session or Codex thread with the seat's model, effort,
-folder and permission, seated in the organization before its first turn. Without --new the turn resumes the seat's
-current CLI session; an existing Claude GUI seat uses native peer messaging and waits for a GUI Stop receipt.
+folder and permission, seated in the organization before its first turn. A new session of a desktop seat (surface
+gui, Windows) then goes to the Claude or Codex desktop app, where the person finds it (run_desktop_new for Claude).
+Without --new the turn resumes the seat's current CLI session; an existing Claude GUI seat uses native peer messaging
+and waits for a GUI Stop receipt.
 The prompt is the introduction (on --new), text the person wrote in the window, or an auto-wake
 prompt (--wake-from names the senders). Each waker gets a completion receipt quoting only replies in the triggering
 message threads; when the turn ends, waiting wake-ups of the organization are dispatched.
