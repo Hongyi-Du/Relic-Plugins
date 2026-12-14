@@ -1,5 +1,40 @@
 # Changelog / 更新记录
 
+## v0.9.1-beta.1 — Unreleased
+
+Plugin **0.20.1-beta.1**. An agent given the Goldbach template's quick start can now do all of it from a terminal,
+and a budget of `{}` really stops at the weekly reset. A fresh agent that had only the quick start link finished the
+offline example and the correction case, but only by writing its own scripts against Relic's internals: a session
+that has just installed Relic has no Relic tools until it restarts, and the research tool had no command line.
+
+插件 **0.20.1-beta.1**。把哥德巴赫模板的快速上手交给 agent，它现在能全程在命令行里做完；预算填 `{}` 也真的会在周重置时停。
+之前让一个只拿到链接的新 agent 试跑，离线示例和纠错案例它都做完了，但靠的是自己写脚本调 Relic 的内部接口：刚装完 Relic
+的会话要重开才有 Relic 的工具，而 research 工具没有命令行入口。
+
+- **`scripts/relic_template.py research`**: the research tool in a terminal, as the person or as a member (`--as`);
+  `verify --wait` waits for the verdict; a result submitted there records that it came from the command line, and its
+  files are kept as full paths. **`replay`** runs a case file's steps by the members it names and compares each check
+  with the verdict the case expects; both Goldbach examples are case files (`replay goldbach-campaign/offline`,
+  `replay goldbach-campaign/case-n3`).
+  - **`scripts/relic_template.py research`**：在终端里用 research 工具，以人本人或某个成员（`--as`）的身份；`verify --wait`
+    等结论；从这里交的成果记明来自命令行，文件存成完整路径。**`replay`** 按案例文件里写的成员一步步执行，并把每次核验和案例写的
+    预期结论对照；哥德巴赫的两个示例都是案例文件（`replay goldbach-campaign/offline`、`replay goldbach-campaign/case-n3`）。
+- **A budget that names no reset stops at the reset of the week it first runs in** (`{}` included): the reset of the
+  project's first fresh reading of the account is kept in its budget. The template's example budgets are now `{}`;
+  the earlier ones (2 points over a baseline of 0, a fixed reset date) blocked every call.
+  - **没写重置时间的预算（包括 `{}`）在它第一次运行的那一周重置时停**：这个项目第一次读到的本周重置时间会存进预算。模板的样例预算改成
+    `{}`；原来的样例（基线 0 加 2 个百分点、写死的重置日期）会挡住所有调用。
+- **The Goldbach quick start is written for an agent to follow**: download, the seven commands of the offline run with
+  the verdicts to expect, the research tool from a terminal, then a real campaign. The offline answers carry the Lean
+  target, so only the workspace is left to fill; the form leaves the workspace and the Lean target empty and explains
+  each answer (`_说明`). A relative workspace becomes a full path, and preview warns when it lies inside Relic's own
+  folder. Preview shows the folder each verifier runs in, says when the Lake verifier has no Lean project, and speaks
+  Chinese. `trust --yes`, and `--json` after the command.
+  - **哥德巴赫快速上手改成 agent 照着就能做**：下载、离线跑的七条命令和预期结论、命令行里的 research 工具，然后才是真开攻。离线答案里
+    带上了 Lean 目标，只剩工作区要填；新生成的表把工作区和 Lean 目标留空，并在 `_说明` 里写明每项怎么填。相对路径的工作区会换成完整
+    路径，放在 Relic 安装目录里时预览会提醒。预览写明每个核验器在哪个目录运行，提醒没填 Lean 工程时 lean 核验器用不了，全部中文。
+    `trust` 可加 `--yes`，`--json` 也可写在子命令后面。
+
 ## v0.9.0-beta.1 — 2026-12-13
 
 Plugin **0.20.0-beta.1**. Research collaboration becomes part of Relic, and an organization can be saved as a template

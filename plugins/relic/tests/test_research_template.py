@@ -123,7 +123,11 @@ class Import(TemplateBase):
         self.assertEqual(proj["review"]["mode"], "blind")
         self.assertFalse(any(research_verify.is_trusted(v) for v in proj["verifiers"].values()))
         self.assertEqual(set(proj["seats"]), {"prover", "skeptic", "reviewer"})  # the call seats
-        self.assertEqual(proj["budget"]["accounts"]["claude"]["allow"], 2)
+        self.assertEqual(proj["budget"], {"accounts": {}})  # the example's {}: no limit of its own
+        limited = template.import_template(self.store, GOLDBACH, answers(
+            Path(self.tmp.name) / "ws2", budget={"codex": {"baseline": 10, "allow": 20}}))
+        rule = research.get_project(self.store, limited["org_id"])["budget"]["accounts"]["codex"]
+        self.assertEqual((rule["baseline"], rule["allow"], rule["stop_at_reset"]), (10, 20, True))
         self.assertTrue(all((ws / m).is_dir() for m in org["members"]))  # one folder per seat, apart
         self.assertEqual(research_calls.calls(self.store, made["org_id"]), [])
 
@@ -229,6 +233,139 @@ class Packages(TemplateBase):
         self.assertEqual((p["problems"], p["missing"]), ([], []))  # an empty budget is an answer: no extra limit
         self.assertTrue(any("reviewer and prover are held by one seat" in w for w in p["warnings"]), p["warnings"])
         self.assertIn("problem", template.preview(package, dict(one_seat, problem="  "))["missing"])
+
+
+def cli():
+    """scripts/relic_template.py, loaded as a module: what an agent runs in a terminal."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("relic_template_cli", ROOT / "scripts" / "relic_template.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class CommandLine(TemplateBase):
+    """The agent's way in: a session that has just installed Relic has no Relic tools, so the whole offline run, the
+    correction case and the research tool itself work from the command line."""
+
+    def setUp(self):
+        super().setUp()
+        self.cli = cli()
+        self.ws = Path(self.tmp.name) / "ws"
+        self.answers = Path(self.tmp.name) / "answers.json"
+        offline = json.loads((GOLDBACH / "examples" / "offline" / "answers.json").read_text(encoding="utf-8"))
+        offline["workspace"] = str(self.ws)
+        self.answers.write_text(json.dumps(offline, ensure_ascii=False), encoding="utf-8")
+
+    def run_cli(self, *args):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.cli.main(list(args))
+        return code, out.getvalue() + err.getvalue()
+
+    def imported(self):
+        code, text = self.run_cli("import", "goldbach-campaign", "--answers", str(self.answers), "--json")
+        self.assertEqual(code, 0, text)
+        oid = json.loads(text)["org_id"]
+        # Lean here is the stand-in the verifier tests use; the verifier's own rules are what is checked
+        fake = [sys.executable, "-X", "utf8", str(ROOT / "tests" / "fake_lean.py"), "{file}"]
+        self.run_cli("research", "--org", oid, "project",
+                     "verifiers=" + json.dumps({"lean-core": {"kind": "lean", "command": fake, "timeout": 120}}))
+        return oid
+
+    def test_the_offline_example_needs_only_the_workspace_filled_in(self):
+        example = json.loads((GOLDBACH / "examples" / "offline" / "answers.json").read_text(encoding="utf-8"))
+        self.assertEqual(example["statement_lean"], TARGET)
+        self.assertEqual(example["budget"], {})  # no limit of its own: an example never blocks every call
+        self.assertEqual(template.preview(GOLDBACH, example)["missing"], ["workspace"])
+        self.assertEqual(template.preview(GOLDBACH, json.loads(self.answers.read_text(encoding="utf-8")))["missing"], [])
+
+    def test_the_form_explains_each_answer_and_leaves_what_only_you_know_empty(self):
+        form = Path(self.tmp.name) / "form.json"
+        code, _ = self.run_cli("answers", "goldbach-campaign", "--out", str(form))
+        data = json.loads(form.read_text(encoding="utf-8"))
+        self.assertEqual((code, data["workspace"], data["statement_lean"], data["budget"]), (0, "", "", {}))
+        self.assertIn("完整路径", data["_说明"]["workspace"])
+        before = tree_digest(self.home)
+        code, text = self.run_cli("preview", "goldbach-campaign", "--answers", str(form))
+        self.assertIn("还没填的：workspace", text)
+        self.assertEqual(tree_digest(self.home), before)  # preview writes nothing
+
+    def test_preview_speaks_chinese_and_shows_where_each_verifier_runs(self):
+        code, text = self.run_cli("preview", "goldbach-campaign", "--answers", str(self.answers))
+        self.assertEqual(code, 0)
+        self.assertIn("用同一个模型（claude-haiku-5-5）：两者的判断不独立", text)
+        self.assertIn("核验器 lean 要在 Lean 工程目录里跑，表里没填：只用 Lean 核心库就用 lean-core", text)
+        self.assertNotIn("{lean_project}", text)
+        self.assertIn("lean-core：lean {file}（目录 %s）" % self.ws, text)
+        inside = dict(json.loads(self.answers.read_text(encoding="utf-8")), workspace=str(ROOT / "my-ws"))
+        warnings = template.preview(GOLDBACH, inside)["warnings"]
+        self.assertTrue(any("inside Relic's own folder" in w for w in warnings), warnings)
+
+    def test_the_offline_example_and_the_correction_case_replay_with_their_verdicts(self):
+        oid = self.imported()
+        code, text = self.run_cli("replay", "goldbach-campaign/offline", "--org", oid, "--wait")
+        self.assertIn("核验命令还没信任", text)  # nothing runs before the person trusts the command
+        code, text = self.run_cli("trust", "--org", oid, "--verifier", "lean-core", "--yes")
+        self.assertIn("已信任 lean-core", text)
+        code, text = self.run_cli("replay", "goldbach-campaign/offline", "--org", oid, "--wait")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.count("✓ 预期"), 6, text)
+        for verdict in ("完整目标通过", "局部通过", "拒绝", "改题"):
+            self.assertIn(verdict, text)
+        code, text = self.run_cli("replay", "goldbach-campaign/case-n3", "--org", oid, "--wait")
+        self.assertEqual(code, 0, text)
+        org = self.store.get(oid)
+        read = lambda ref: research.read(self.store, org, HUMAN, {"ref": ref})  # noqa: E731
+        claim, counter, revision = (line.split(" = ")[1].split("：")[0] for line in text.splitlines()
+                                    if line.strip().startswith(("F_claim =", "F_counter =", "F_revision =")))
+        self.assertEqual(read(claim)["state"], "refuted")
+        self.assertEqual(read(counter)["level"], "counterexample")
+        rev = read(revision)
+        self.assertEqual((rev["state"], rev["level"]), ("submitted", "none"))
+        self.assertEqual(sorted((l["kind"], l["dst"]) for l in rev["links_out"]), [("cites", counter), ("revises", claim)])
+        self.assertTrue(all(f["path"] and Path(f["path"]).is_absolute() and not f["missing"]
+                            for f in read(counter)["files"]))  # N3.lean, named next to the case file
+
+    def test_the_research_tool_works_as_a_member_and_keeps_its_rules(self):
+        oid = self.imported()
+        self.run_cli("trust", "--org", oid, "--verifier", "lean-core", "--yes")
+        here = os.getcwd()
+        os.chdir(GOLDBACH / "examples" / "offline")
+        try:
+            code, text = self.run_cli("research", "--org", oid, "--as", "prover", "submit", "kind=claim",
+                                      "title=我的证明", "statement=goldbach_upto", "files=Proof.lean")
+        finally:
+            os.chdir(here)
+        made = json.loads(text)
+        org = self.store.get(oid)
+        version = research.read(self.store, org, HUMAN, {"ref": made["ref"]})
+        self.assertTrue(Path(version["files"][0]["path"]).is_absolute())
+        self.assertEqual(version["source"].get("via"), "command line")
+        code, text = self.run_cli("research", "--org", oid, "--as", "reviewer", "verify", "ref=" + made["id"],
+                                  "verifier=lean-core", "--wait")
+        self.assertEqual((json.loads(text)["verdict"], json.loads(text)["verdict_zh"]), ("target", "完整目标通过"))
+        code, text = self.run_cli("research", "--org", oid, "--as", "prover", "review", "ref=" + made["id"],
+                                  "verdict=accept", "body=mine")
+        self.assertEqual(code, 1)
+        self.assertIn("Nobody judges their own result", text)
+        with self.assertRaises(SystemExit) as stop:
+            self.run_cli("research", "--org", oid, "--as", "nobody", "brief")
+        self.assertIn("没有成员 nobody", str(stop.exception))
+        code, text = self.run_cli("research", "--org", oid, "graph")
+        self.assertIn(made["id"], text)
+        code, text = self.run_cli("report", "--org", oid, "--json")  # --json after the command works too
+        self.assertTrue(Path(json.loads(text)["report"]).is_file())
+
+    def test_trust_without_yes_and_without_a_terminal_changes_nothing(self):
+        oid = self.imported()
+        with mock.patch("builtins.input", side_effect=EOFError):
+            code, text = self.run_cli("trust", "--org", oid, "--verifier", "lean-core")
+        self.assertIn("加 --yes", text)
+        proj = research.get_project(self.store, oid)
+        self.assertFalse(research_verify.is_trusted(proj["verifiers"]["lean-core"]))
 
 
 class Report(TemplateBase):

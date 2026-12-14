@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from relic_core import api, research, research_budget, research_calls, runner  # noqa: E402
-from relic_core.store import HUMAN, OrgError, Store  # noqa: E402
+from relic_core.store import HUMAN, OrgError, Store, iso  # noqa: E402
 
 LEAD, PROVER = "s-lead", "s-prover"
 HARNESS = Path(__file__).resolve().parent / "fake_research_harness.py"
@@ -246,6 +246,21 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.prompts(), [])  # no client was started
         budget = self.r(LEAD, "budget")["accounts"][0]
         self.assertEqual((budget["account"], budget["gate"]["reason"]), ("fake", "ceiling"))
+
+    def test_a_budget_without_a_reset_stops_at_the_reset_of_the_week_it_runs_in(self):
+        self.r(LEAD, "project", budget={})  # no limit of its own: the quick start's first budget
+        resets = time.time() + 86400
+        research_budget.record(self.store, "fake", "week", 10, resets, "test")
+        self.plan({"kind": "ok", "text": "引理 A：D(3)=2\n证明：3 的唯一奇素因子是 3。"})
+        first = self.run_once()
+        self.assertNotIn("budget", first["reason"])
+        kept = self.r(LEAD, "project")["settings"]["budget"]["accounts"]["fake"]
+        self.assertEqual((kept["reset"], kept["reset_from"]), (iso(resets), "reading"))
+        research_budget.record(self.store, "fake", "week", 1, resets + 7 * 86400, "test")  # the window rolled over
+        self.plan({"kind": "ok", "text": "never"})
+        out = self.run_once()
+        self.assertIn("reset_boundary", out["reason"])
+        self.assertEqual(len([c for c in self.calls() if c["status"] != "blocked"]), 1)  # no call in the new week
 
     def test_a_running_call_stops_when_the_budget_runs_out(self):
         research_calls.BUDGET_EVERY = research_calls.BUDGET_NEAR = 0.3
