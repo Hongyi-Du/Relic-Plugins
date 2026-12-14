@@ -123,7 +123,11 @@ class Import(TemplateBase):
         self.assertEqual(proj["review"]["mode"], "blind")
         self.assertFalse(any(research_verify.is_trusted(v) for v in proj["verifiers"].values()))
         self.assertEqual(set(proj["seats"]), {"prover", "skeptic", "reviewer"})  # the call seats
-        self.assertEqual(proj["budget"]["accounts"]["claude"]["allow"], 2)
+        self.assertEqual(proj["budget"], {"accounts": {}})  # the example's {}: no limit of its own
+        limited = template.import_template(self.store, GOLDBACH, answers(
+            Path(self.tmp.name) / "ws2", budget={"codex": {"baseline": 10, "allow": 20}}))
+        rule = research.get_project(self.store, limited["org_id"])["budget"]["accounts"]["codex"]
+        self.assertEqual((rule["baseline"], rule["allow"], rule["stop_at_reset"]), (10, 20, True))
         self.assertTrue(all((ws / m).is_dir() for m in org["members"]))  # one folder per seat, apart
         self.assertEqual(research_calls.calls(self.store, made["org_id"]), [])
 
@@ -284,9 +288,10 @@ class CommandLine(TemplateBase):
         data = json.loads(form.read_text(encoding="utf-8"))
         self.assertEqual((code, data["workspace"], data["statement_lean"], data["budget"]), (0, "", "", {}))
         self.assertIn("完整路径", data["_说明"]["workspace"])
+        before = tree_digest(self.home)
         code, text = self.run_cli("preview", "goldbach-campaign", "--answers", str(form))
         self.assertIn("还没填的：workspace", text)
-        self.assertFalse((self.home / "relic").exists())  # preview writes nothing
+        self.assertEqual(tree_digest(self.home), before)  # preview writes nothing
 
     def test_preview_speaks_chinese_and_shows_where_each_verifier_runs(self):
         code, text = self.run_cli("preview", "goldbach-campaign", "--answers", str(self.answers))
