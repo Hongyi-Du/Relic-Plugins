@@ -1,7 +1,7 @@
 [
   {
     "name": "create",
-    "description": "Create a new Relic organization and join it as its first member. Use when the human asks for an organization or team. governance 'leader' makes you leader; 'peer' means decisions by majority.",
+    "description": "Create a new Relic organization and join it as its first member. Use when the human asks for an organization or team. governance 'leader' makes you leader; 'peer' means decisions by majority. Bring the other members up where the person can see them: sessions in the Claude or Codex desktop app (the Relic App's Add member starts them there by default where Relic can), never terminal or headless sessions of your own (claude -p, codex exec), which the person cannot find in Claude or Codex.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -534,7 +534,7 @@
   },
   {
     "name": "panel",
-    "description": "Open the Relic App on the person's screen: the group chat and private chats with every member, where they found organizations, add members (run in the App, or in Claude Code or Codex with model, effort, folder or worktree, permission and environment variables), seat existing sessions and chats, start or replace members' sessions, answer decisions and trajectory requests and message members. Call it when the person asks for the Relic App, window, panel or UI.",
+    "description": "Open the Relic App on the person's screen: the group chat and private chats with every member, where they found organizations, add members (run in the App, or in Claude Code or Codex: in the desktop app, the default where Relic can start them there, or on the command line, with model, effort, folder or worktree, permission and environment variables), seat existing sessions and chats, start or replace members' sessions, answer decisions and trajectory requests and message members. Call it when the person asks for the Relic App, window, panel or UI.",
     "inputSchema": {
       "type": "object",
       "properties": {
