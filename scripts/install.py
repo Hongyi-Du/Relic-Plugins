@@ -191,8 +191,9 @@ def main(argv=None):
             hooks = codex_trust.status(plugin=plugin)
             if hooks['state'] in ('changed', 'untrusted'):
                 print('Codex: the %d Relic hooks are %s, so Codex skips them: Codex members get no messages between '
-                      'their own Relic calls and strict protocols are not enforced on them. In Codex, run /hooks and '
-                      'trust the hooks of %s. Codex asks again after every upgrade that changes the plugin.'
+                      'their own Relic calls and strict protocols are not enforced on them. In the Codex app, open the '
+                      'plugin %s under Plugins and choose Trust all (or trust its hooks in Settings > Hooks); in '
+                      'the Codex CLI, run /hooks. Codex asks again after every upgrade that changes the plugin.'
                       % (hooks['hooks'], 'not approved for this version' if hooks['state'] == 'changed'
                          else 'not approved yet', hooks['plugin']))
         print('The earlier Relic Codex edition (relic-organization) keeps its own tools and data; remove it in Codex '
