@@ -39,7 +39,47 @@ def capabilities(probe=False):
         claude = claude_desktop.transport_capability(probe=probe)
         result.update(codex_desktop_wake=bool(codex["available"]), chatgpt_delivery=bool(codex["available"]),
                       claude_desktop_wake=bool(claude["available"]), desktop_transport=codex, claude_desktop=claude)
+    result["new_member_surface"] = {harness: new_member_surface(harness, result) for harness in DESKTOP_SCHEMES}
     return result
+
+
+# The URL schemes the Claude and Codex desktop apps register: Relic hands a new member's session to the app through
+# them (claude://resume?session=<id>, codex://threads/<id>), so a desktop member exists only where the app is installed.
+DESKTOP_SCHEMES = {"claude-code": "claude", "codex": "codex"}
+
+
+def gui_bootstrap(harness):
+    """Whether Relic can start a new member's session in the desktop app (Windows): the session's first turn runs
+    through the harness's own CLI or app-server, then the app takes the session over. On macOS a desktop member
+    needs an existing session the app already runs, so new members start on the command line there."""
+    return os.name == "nt" and harness in DESKTOP_SCHEMES
+
+
+def desktop_app_installed(harness):
+    """Whether the harness's desktop app is installed: its URL scheme is registered (Windows), or for Codex its Store
+    package is there (runner.open_session starts Codex.exe when the scheme is not registered, openai/codex#14686)."""
+    if not gui_bootstrap(harness):
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, DESKTOP_SCHEMES[harness]) as key:
+            winreg.QueryValueEx(key, "URL Protocol")
+        return True
+    except OSError:
+        pass
+    packages = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Packages"
+    return harness == "codex" and any(packages.glob("OpenAI.Codex_*"))
+
+
+def new_member_surface(harness, capability=None):
+    """Where a new Claude Code or Codex member's session runs unless the person picks otherwise: "gui", in the desktop
+    app, where the person finds it next to their own sessions (2026-12-14, the person: a user could not find members
+    started on the command line in Claude or Codex), wherever Relic can start it there and wake it there; "cli"
+    otherwise. Existing seats keep their own surface; a seat without one still runs on the command line
+    (runner.default_config)."""
+    capability = capability or {"codex_desktop_wake": os.name == "nt", "claude_desktop_wake": sys.platform != "darwin"}
+    wake = capability.get({"codex": "codex_desktop_wake", "claude-code": "claude_desktop_wake"}.get(harness, ""))
+    return "gui" if wake and desktop_app_installed(harness) else "cli"
 
 
 def configure_capabilities(options):

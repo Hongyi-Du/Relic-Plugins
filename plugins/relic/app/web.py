@@ -343,8 +343,13 @@ class App:
         if not name:
             raise OrgError(i18n.t("api.need_name", self.lang()))
         config = {k: str(a.get(k) or "").strip() for k in ("model", "effort", "folder", "environment", "permission")}
-        config.update(harness=a.get("harness") or "claude-code", surface=a.get("surface") or "cli",
-                      env=runner.parse_env(a.get("env") or ""))
+        harness = a.get("harness") or "claude-code"
+        surface = a.get("surface")
+        if not surface:  # an edit keeps the seat's own; a new member goes to the desktop app where Relic can start it there
+            own = ((self.store.get(org_id)["members"].get(name) or {}).get("config") or {}) if a.get("edit") else {}
+            surface = (own["surface"] if own.get("harness") == harness and own.get("surface") in ("cli", "gui")
+                       else platform_support.new_member_surface(harness))
+        config.update(harness=harness, surface=surface, env=runner.parse_env(a.get("env") or ""))
         if config["harness"] not in ("claude-code", "codex") or config["surface"] not in ("cli", "gui"):
             raise OrgError(i18n.t("api.host_harness", self.lang()))
         config["folder"] = config["folder"] or str(Path.home())

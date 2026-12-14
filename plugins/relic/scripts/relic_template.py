@@ -13,8 +13,11 @@ does not have Relic's tools until it restarts).
   python -X utf8 relic_template.py export --org <id> --out my-template                # an allow-list, nothing private
   python -X utf8 relic_template.py copy --org <id> --out copy-pkg --answers answers.json
   python -X utf8 relic_template.py report --org <id>
+  python -X utf8 relic_template.py start --org <id>     # the session seats' sessions, in the desktop app by default
 
-Import starts no session and no model call and runs no command. A template's verifier commands run only after you
+Import starts no session and no model call and runs no command. start does: each session seat's session runs one
+introduction turn, in the Claude or Codex desktop app wherever Relic can start it there (Windows), so the person finds
+it next to their own sessions; never start members as terminal sessions of your own. A template's verifier commands run only after you
 trust them here (or in the Relic App); trusting shows you the command first. Run it in your own terminal: it acts as
 you, the person. research and replay act as you too, or as the member named with --as (the result records that it
 came from the command line). Their arguments are key=value; a value written as JSON ([...], {...}, true, false) is
@@ -163,7 +166,42 @@ def cmd_import(store, a):
         for w in result["warnings"]:
             print("注意：%s" % zh(w))
         print("下一步：看过核验命令后用 trust 信任它（加 --yes 不再追问）；用 replay 跑自带的例子，用 research 交成果、"
-              "核验；成员的会话在 Relic App 里启动，一次性调用席位用 research run。")
+              "核验；「会话」席位用 start 开会话（Windows 上开在 Claude 或 Codex 桌面应用里），一次性调用席位用 research run。")
+
+
+WHERE = {"gui": "桌面版", "cli": "命令行", "app": "Antigravity 应用"}
+
+
+def cmd_start(store, a):
+    """Start the session seats' sessions, as 新会话 in the App does: each runs one introduction turn and waits for its
+    task. A Claude Code or Codex seat configured for the desktop app (the default where Relic can start it there)
+    opens in the Claude or Codex desktop app, where the person finds it next to their own sessions."""
+    from relic_core import runner
+    org = org_of(store, a.org)
+    started, skipped = [], []
+    for member in a.member or list(org["members"]):
+        seat = org["members"].get(member)
+        config = (seat or {}).get("config") or {}
+        if seat is None:
+            raise OrgError("Unknown member %s" % member)
+        if seat.get("ex_officio") or not config.get("harness") or config.get("surface") in ("chat", "acp"):
+            skipped.append({"member": member, "why": "no session of its own to start here"})
+        elif seat.get("carrier") and not a.new:
+            skipped.append({"member": member, "why": "it has a session (--new starts another)"})
+        else:
+            runner.start_turn(org["id"], member, runner.introduction(org, member), new_session=True, open_after=True)
+            started.append({"member": member, "harness": config["harness"], "surface": config.get("surface")})
+    result = {"org_id": org["id"], "started": started, "skipped": skipped}
+    show(result, a.json)
+    if not a.json:
+        for s in started:
+            print("已开会话：%s（%s · %s），它先跑一轮开场（看一眼组织，然后等任务）。" % (
+                s["member"], s["harness"], WHERE.get(s["surface"], s["surface"] or "")))
+        for s in skipped:
+            print("没开：%s（%s）" % (s["member"], "已有会话，加 --new 另开" if "has a session" in s["why"] else "这个席位不在这里开会话"))
+        if any(s["surface"] == "gui" for s in started):
+            print("桌面版的会话出现在 Claude 或 Codex 桌面应用的会话列表里，标题是「组织名 · 成员名」。")
+        print("从这一步起会调用模型、用你的额度。")
 
 
 def cmd_trust(store, a):
@@ -440,10 +478,14 @@ def main(argv=None):
     p = sub.add_parser("report", parents=[common])
     p.add_argument("--org", required=True)
     p.add_argument("--project")
+    p = sub.add_parser("start", parents=[common], help="start the session seats' sessions (desktop app by default)")
+    p.add_argument("--org", required=True)
+    p.add_argument("--member", action="append", help="only this seat (repeat for more; default: every session seat)")
+    p.add_argument("--new", action="store_true", help="also seats that have a session: start a new one")
     a = parser.parse_args(argv)
     handler = {"list": cmd_list, "answers": cmd_answers, "preview": cmd_preview, "import": cmd_import,
                "trust": cmd_trust, "export": cmd_export, "copy": cmd_copy, "report": cmd_report,
-               "research": cmd_research, "replay": cmd_replay}[a.command]
+               "research": cmd_research, "replay": cmd_replay, "start": cmd_start}[a.command]
     # list, answers and preview write nothing: not even an empty Relic data folder
     store = None if a.command in ("list", "answers", "preview") else Store()
     try:
