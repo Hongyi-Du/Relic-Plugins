@@ -232,8 +232,9 @@ class Runner(unittest.TestCase):
         claude = dict(runner.default_config("claude-code"), model="opus", effort="high", permission="plan")
         args = runner.open_command(claude, "sid-1", "claude-code", "/w")
         self.assertEqual(args[1:], ["--resume", "sid-1", "--permission-mode", "plan", "--model", "opus", "--effort", "high"])
-        args = runner.open_command(dict(claude, surface="gui"), "sid-1", "claude-code", "/w")
-        self.assertEqual(args[1:], ["--desktop", "--resume", "sid-1"])
+        # the link `claude --desktop --resume` opens, opened directly: that command refuses captured output
+        self.assertEqual(runner.open_command(dict(claude, surface="gui"), "sid-1", "claude-code", "/w"),
+                         ["claude-url", "claude://resume?session=sid-1"])
         codex = dict(runner.default_config("codex"), model="gpt-6-sol", effort="low")
         args = runner.open_command(codex, "th-1", "codex", "/w")
         self.assertEqual(args[1:], ["resume", "th-1", "-C", "/w", "-s", "workspace-write", "-a", "on-request",

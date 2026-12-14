@@ -456,7 +456,10 @@ class LocalTransport(unittest.TestCase):
                 relic_run.run_claude(self.store, self.org, "claude-reviewer", self.config, "task", False, self.tmp.name)
         with self.assertRaisesRegex(gui.TransportError, "bootstrap"):
             gui.run_turn(self.store, self.org, "claude-reviewer", self.config, "task", True, self.tmp.name)
-        with mock.patch.object(runner.subprocess, "Popen") as start:
+        # a new session starts on the CLI and the app takes it over only where Relic can hand it over (Windows;
+        # tests/test_desktop_new_members.py)
+        with mock.patch.object(runner.subprocess, "Popen") as start, \
+                mock.patch.object(runner.platform_support, "gui_bootstrap", return_value=False):
             with self.assertRaisesRegex(RuntimeError, "bootstrap"):
                 runner.start_turn(self.oid, "claude-reviewer", "task", new_session=True)
             start.assert_not_called()

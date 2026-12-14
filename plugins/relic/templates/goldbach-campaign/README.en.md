@@ -34,9 +34,12 @@ a trial apart and delete it afterwards, set `RELIC_HOME` to a new empty folder i
 The research tool works the same from a terminal: `scripts/relic_template.py research --org <id> [--as member] <op>
 key=value ...` (submit, review, verify with `--wait`, brief, list, read, graph, checks, run; `research --org <id>
 help` lists them). For a real campaign, write a new form with `answers goldbach-campaign --out <answers.json>` (its
-`_说明` key explains each answer), start the session seats in the Relic App and the call seats with `research op=run
-member=prover` or Run once in the App's research workbench (the flask in the toolbar). From then on calls use your
-allowance.
+`_说明` key explains each answer), start the session seats with `python -X utf8 scripts/relic_template.py start --org
+<id>` and the call seats with `research op=run member=prover` or Run once in the App's research workbench (the flask
+in the toolbar). On Windows the sessions open in the Claude or Codex desktop app, titled "<organization> · <member>"
+next to your own sessions (on macOS, on the command line); New session on a member's card in the App does the same.
+Do not start members as terminal sessions of your own (`claude -p`, `codex exec`, a terminal with `RELIC_ORG`): the
+person cannot find those in Claude or Codex. From then on calls use your allowance.
 
 Start with an empty budget (`{}`): no limit of its own, the real allowance, one call at a time per account, stopping
 at this week's reset. A limit is `{"codex": {"baseline": 10, "allow": 20}}` (used at the start of the week, points
