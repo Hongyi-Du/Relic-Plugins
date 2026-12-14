@@ -729,8 +729,10 @@ class Handler(BaseHTTPRequestHandler):
                                    "instance": self.app.instance,
                                    "state": "stopping" if self.app.stopping.is_set() else "running"})
             if api == ["platform"]:
-                info = dict(views.platform_info(platform_support.capabilities()))
+                caps = platform_support.capabilities()
+                info = dict(views.platform_info(caps))
                 info["codex_hooks"] = codex_trust.status()  # the window says when Codex skips Relic's hooks
+                info["new_member_surface"] = platform_support.new_member_surfaces(caps)  # what add member preselects
                 return self._json(info)
             if api == ["events"]:
                 return self._events()

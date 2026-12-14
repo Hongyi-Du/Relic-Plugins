@@ -59,7 +59,12 @@ class WhereNewMembersRun(Base):
             self.assertEqual(platform_support.new_member_surface("claude-code", wakes), "cli")
         with mock.patch.object(platform_support, "gui_bootstrap", return_value=False):  # macOS: no new desktop members
             self.assertFalse(platform_support.desktop_app_installed("claude-code"))
-        self.assertEqual(set(platform_support.capabilities()["new_member_surface"]), {"claude-code", "codex"})
+        self.assertEqual(set(platform_support.new_member_surfaces(wakes)), {"claude-code", "codex"})
+        # can_auto_deliver asks capabilities on every wake-up: no registry or folder reads there
+        with mock.patch.object(platform_support, "_desktop_app_installed",
+                               side_effect=AssertionError("not on the hot path")):
+            self.assertNotIn("new_member_surface", platform_support.capabilities())
+            platform_support.can_auto_deliver("codex", "gui")
 
     def test_add_member_defaults_to_the_desktop_app_and_keeps_what_the_person_or_the_seat_chose(self):
         app = web.App(store=self.store)
