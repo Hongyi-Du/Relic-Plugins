@@ -80,8 +80,9 @@ also shows a desktop notification (Settings, Notifications).
 添加成员 (the sidebar, the 概况 pane, or 文件 → 添加成员…) offers three ways for a member to run:
 
 - **在 App 里运行**: a session the App hosts (below). It sits in its seat, reads the organization and waits for its task.
-- **命令行或桌面版**: the member's sessions run in Claude Code or Codex itself, on the command line or in the desktop
-  app. Choose the model, reasoning effort, folder (or a git worktree of its own), permission and environment
+- **命令行或桌面版**: the member's sessions run in Claude Code or Codex itself, in the desktop app (the default on
+  Windows: the session shows in Claude or Codex as "<organization> · <member>", next to the person's own) or on the
+  command line. Choose the model, reasoning effort, folder (or a git worktree of its own), permission and environment
   variables; Relic starts its sessions and wakes it when messages arrive.
 - **已有会话**: a session already on this computer takes a seat: a Claude Code session, a Codex chat or a ChatGPT chat
   (文件 → 把已有会话放进组织… opens this directly). It joins with its own context.

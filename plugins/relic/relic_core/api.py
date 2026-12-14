@@ -56,7 +56,10 @@ RULE = {"type": "object", "description": (
 
 TOOLS = [
     tool("create", "Create a new Relic organization and join it as its first member. Use when the human asks for an "
-         "organization or team. governance 'leader' makes you leader; 'peer' means decisions by majority.",
+         "organization or team. governance 'leader' makes you leader; 'peer' means decisions by majority. Bring "
+         "the other members up where the person can see them: sessions in the Claude or Codex desktop app (the "
+         "Relic App's Add member starts them there by default where Relic can), never terminal or headless sessions "
+         "of your own (claude -p, codex exec), which the person cannot find in Claude or Codex.",
          {"name": S, "purpose": S, "member": S, "role": S, "governance": {"enum": ["leader", "peer"]}},
          ["name", "purpose", "member"]),
     tool("join", "Join an organization as a member (a seat). Joining an existing seat makes you its new carrier: you "
@@ -229,8 +232,9 @@ TOOLS = [
           "org": dict(SEAT, description="The organization to act in or on: one you hold a seat in, or (reparent, "
                                         "leader, dissolve) one below yours.")}, ["op"]),
     tool("panel", "Open the Relic App on the person's screen: the group chat and private chats with every member, where "
-         "they found organizations, add members (run in the App, or in Claude Code or Codex with model, effort, folder "
-         "or worktree, permission and environment variables), seat existing sessions and chats, start or replace "
+         "they found organizations, add members (run in the App, or in Claude Code or Codex: in the desktop app, the "
+         "default where Relic can start them there, or on the command line, with model, effort, folder or worktree, "
+         "permission and environment variables), seat existing sessions and chats, start or replace "
          "members' sessions, answer decisions and trajectory requests and message members. Call it when the person "
          "asks for the Relic App, window, panel or UI.", {}),
     tool("review", "Calls strong protocols send to review: a rule stops one call, never the work. Relic asks the "

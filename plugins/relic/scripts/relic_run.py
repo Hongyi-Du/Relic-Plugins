@@ -2,8 +2,10 @@
 automatic wake-up).
 
 --new creates the seat's session: a fresh Claude Code session or Codex thread with the seat's model, effort,
-folder and permission, seated in the organization before its first turn. Without --new the turn resumes the seat's
-current CLI session; an existing Claude GUI seat uses native peer messaging and waits for a GUI Stop receipt.
+folder and permission, seated in the organization before its first turn. A new session of a desktop seat (surface
+gui, Windows) then goes to the Claude or Codex desktop app, where the person finds it (run_desktop_new for Claude).
+Without --new the turn resumes the seat's current CLI session; an existing Claude GUI seat uses native peer messaging
+and waits for a GUI Stop receipt.
 The prompt is the introduction (on --new), text the person wrote in the window, or an auto-wake
 prompt (--wake-from names the senders). Each waker gets a completion receipt quoting only replies in the triggering
 message threads; when the turn ends, waiting wake-ups of the organization are dispatched.
@@ -30,8 +32,8 @@ from relic_core import antigravity, chat, claude_desktop, desktop, platform_supp
 from relic_core.store import Store, codex_parent  # noqa: E402
 
 
-def run_claude(store, org, member, config, prompt, new, cwd):
-    if config.get("surface") == "gui":
+def run_claude(store, org, member, config, prompt, new, cwd, name=None):
+    if config.get("surface") == "gui" and not (new and name):
         raise RuntimeError("Claude GUI seats require native messaging and a GUI Stop receipt; CLI resume is forbidden.")
     exe = runner.find_claude()
     if not exe:
@@ -40,7 +42,7 @@ def run_claude(store, org, member, config, prompt, new, cwd):
     if new or not seat.get("carrier") or seat.get("harness") != "claude-code":
         session = str(uuid.uuid4())
         store.join(session, org["id"], member)  # seated before its first turn; the hook sees the seat at SessionStart
-        args = [exe, "-p", prompt, "--session-id", session, "--name", "%s · %s" % (org["name"], member)]
+        args = [exe, "-p", prompt, "--session-id", session, "--name", name or "%s · %s" % (org["name"], member)]
     else:
         session = seat["carrier"].split("/", 1)[0]
         args = [exe, "-p", prompt, "--resume", session]
@@ -58,6 +60,36 @@ def run_claude(store, org, member, config, prompt, new, cwd):
     if proc.returncode != 0 and not result:
         raise RuntimeError((proc.stderr or proc.stdout).strip()[-800:] or "claude exited with %d" % proc.returncode)
     return session, str(result.get("result") or ""), bool(result.get("is_error")), None
+
+
+def run_desktop_new(store, org, member, config, prompt, new, cwd, takeover_wait=60, sleep=time.sleep,
+                    clock=time.monotonic):
+    """A new session for a Claude Desktop seat (surface gui, Windows): the session starts with this turn on the CLI,
+    titled with the seat's Desktop address, and the Claude desktop app takes it over under the same id and title
+    (claude://resume), where the person finds it next to their own sessions. When the CLI turn did not get through
+    (no model call: a sign-in or gateway error, say), the session still exists: once the app has it, the turn goes
+    to it there, the way every later wake-up does (claude_desktop.run_turn)."""
+    name = claude_desktop.address(store, org, member)
+    session, reply, failed, _ = run_claude(store, org, member, config, prompt, True, cwd, name=name)
+    if not failed:
+        return session, reply, False, None  # main() hands it over, like a new Codex desktop chat
+    runner.open_session(config, session, "claude-code", cwd)
+    deadline = clock() + takeover_wait
+    while claude_desktop.live_session(session, None) is None:  # the app picks the session up within seconds
+        if clock() >= deadline:
+            raise RuntimeError("The Claude desktop app did not take the new session over within %d s (%s); open it "
+                               "with 打开会话. The CLI turn: %s" % (takeover_wait, session, reply[-300:]))
+        sleep(1)
+    org = store.get(org["id"])  # the seat's carrier is the new session now
+    deadline = clock() + claude_desktop.RELAY_WAIT
+    while True:
+        try:
+            return claude_desktop.run_turn(store, org, member, config, prompt, False, cwd)
+        except claude_desktop.TransportError as error:
+            # the Desktop session that would start it is in a turn: nothing was sent, so ask again a little later
+            if not getattr(error, "busy", False) or clock() >= deadline:
+                raise
+        sleep(15)
 
 
 def run_in_desktop(app, thread, prompt, load=False):
@@ -244,13 +276,18 @@ def main():
             session, reply, failed, approvals = antigravity.run_turn(store, org, a.member, config, prompt, a.new)
         else:
             cwd = runner.workspace(config, a.member)
-            run = (run_codex if harness == "codex" else
-                   claude_desktop.run_turn if config.get("surface") == "gui" else run_claude)
+            gui = config.get("surface") == "gui"
+            run = (run_codex if harness == "codex" else run_desktop_new if gui and a.new else
+                   claude_desktop.run_turn if gui else run_claude)
             session, reply, failed, approvals = run(store, org, a.member, config, prompt, a.new, cwd)
         state.update(status="failed" if failed else "done", session=session, reply=reply[-4000:], cwd=cwd, error=None,
                      approvals=approvals)
-        if (a.open and not a.wake_from and not state.get("wake_hop") and not state.get("wake_from")
-                and not failed and harness not in ("chatgpt", "antigravity") and config.get("surface") != "gui"):
+        # A new desktop session goes to the Claude or Codex app, where the person finds it next to their own (opening
+        # it again only shows it); a new command-line session opens in a terminal when the person asked for it.
+        handover = a.new and harness in ("codex", "claude-code") and config.get("surface") == "gui"
+        if (not failed and (handover or (a.open and not a.wake_from and not state.get("wake_hop")
+                                         and not state.get("wake_from") and harness not in ("chatgpt", "antigravity")
+                                         and config.get("surface") != "gui"))):
             harness = "codex" if session.startswith("codex:") else "claude-code"
             try:
                 runner.open_session(config, session.split(":", 1)[1] if harness == "codex" else session, harness, cwd)

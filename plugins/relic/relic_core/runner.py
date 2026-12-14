@@ -322,8 +322,13 @@ def start_turn(org_id, member, prompt, new_session=False, open_after=False, wake
     seat = org["members"][member]
     config = store.seat_config(org_id, member, org)
     if config.get("harness") == "claude-code" and config.get("surface") == "gui":
-        if new_session or not seat.get("carrier") or seat.get("harness") != "claude-code" or "/" in seat["carrier"]:
-            raise RuntimeError("Claude GUI turns require an existing main Desktop seat; GUI bootstrap is unsupported.")
+        if new_session:
+            # a new session starts on the CLI and the desktop app takes it over (scripts/relic_run.run_desktop_new)
+            if not platform_support.gui_bootstrap("claude-code"):
+                raise RuntimeError("Claude GUI turns require an existing main Desktop seat; GUI bootstrap is "
+                                   "unsupported on this platform.")
+        elif not seat.get("carrier") or seat.get("harness") != "claude-code" or "/" in seat["carrier"]:
+            raise RuntimeError("Claude GUI turns require an existing main Desktop seat; start a new session for it.")
     if not platform_support.can_auto_deliver(config.get("harness"), config.get("surface")):
         raise RuntimeError("Automatic desktop delivery is unavailable for this member. "
                            "Use a CLI or App-managed member, or read messages with inbox in the existing session.")
@@ -418,12 +423,14 @@ def open_command(config, session_id, harness, cwd):
         if config.get("effort"):
             args += ["-c", "model_reasoning_effort=" + config["effort"]]
         return args + codex_overrides()
+    if surface == "gui":
+        # The link `claude --desktop --resume <id>` opens (Claude Code 2.1.285+). The desktop app takes the session
+        # over under the same id and title, or shows it when it already runs it. Opened directly: `claude --desktop`
+        # refuses to run with its output captured, and wants a CLI sign-in the desktop app does not need.
+        return ["claude-url", "claude://resume?session=" + session_id]
     exe = find_claude()
     if not exe:
         raise RuntimeError("Claude Code CLI not found")
-    if surface == "gui":
-        # Claude Code 2.1.285+: hands the session to the Claude desktop app (Code tab) and exits.
-        return [exe, "--desktop", "--resume", session_id]
     args = [exe, "--resume", session_id, "--permission-mode", checked_permission(dict(config, harness="claude-code"))]
     if checked_model(dict(config, harness="claude-code")):
         args += ["--model", config["model"]]
@@ -460,14 +467,14 @@ def open_session(config, session_id, harness, cwd):
         else:
             platform_support.open_external(url)
         return args
-    if (config.get("surface") or "cli") == "gui":
-        # --desktop redirects a launch; it cannot establish that a task ran there.
-        proc = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=30)
-        if proc.returncode:
-            raise RuntimeError("Claude Desktop launch failed; no GUI turn was delivered.")
+    if args[0] == "claude-url":
+        # A launch request: it cannot establish that a turn ran there.
+        try:
+            platform_support.open_external(args[1])
+        except OSError as error:
+            raise RuntimeError("Could not open the Claude desktop app (%s); open the session from its sidebar." % error)
         return {"status": "launch_requested", "turn_delivered": False, "command": args}
-    elif WINDOWS:
+    if WINDOWS:
         # Opening a terminal is an explicit person action. The launcher itself
         # still must not allocate a surprise console when Relic runs via pythonw.
         terminal = shutil.which("wt.exe")

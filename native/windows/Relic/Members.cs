@@ -343,7 +343,8 @@ public sealed partial class MainWindow
         var appModel = FormInput("", T("member.model_placeholder")); var appFolder = FormInput("", T("member.folder_placeholder"));
         appFields.Children.Add(FormLabel("common.model", SettingsVoiceField(appModel, double.NaN), appModel)); appFields.Children.Add(FormLabel("common.work_folder", SettingsVoiceField(appFolder, double.NaN), appFolder));
         var makeSecretary = secretary; appFields.Children.Add(FormSwitch("member.make_secretary", makeSecretary, value => makeSecretary = value));
-        var hostFields = new StackPanel { Spacing = 12 }; var hostKind = (config.Text("harness").Length > 0 ? config.Text("harness") : "claude-code") + "/" + (config.Text("surface") == "gui" ? "gui" : "cli");
+        // A seat with a configured harness keeps its own; a new one starts in the desktop app where the kernel can start it there.
+        var hostFields = new StackPanel { Spacing = 12 }; var hostKind = config.Text("harness").Length > 0 ? config.Text("harness") + "/" + (config.Text("surface") == "gui" ? "gui" : "cli") : "claude-code/" + (platform["new_member_surface"].Text("claude-code") == "gui" && Delivery("claude-code", "gui") ? "gui" : "cli");
         var hostModel = FormInput(config.Text("model"), T("member.model_placeholder"), "member-model");
         FormSuggestions(hostModel, () => options.Rows("claude_models").Select(value => (value.Text(), "")).Where(value => value.Item1.Length > 0));
         var effort = FormSelect(options.Rows("efforts").Select(value => (value.Text(), value.Text().Length > 0 ? value.Text() : T("common.default_effort"))), config.Text("effort"));
