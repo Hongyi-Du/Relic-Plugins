@@ -1,5 +1,24 @@
 # Validation / 验证记录
 
+## v0.9.1-beta.1 — 2026-12-14
+
+PR #55 on `main` `e1c4cd9` (the release of v0.9.0-beta.1) plus the release commit (guides, changelog, this record).
+Plugin 0.20.1-beta.1: `scripts/relic_template.py research` and `replay`, the kept weekly reset for a budget that names
+none, and the Goldbach template 1.0.1 with a quick start an agent follows.
+
+| Check | Result |
+| --- | --- |
+| PR #55 Validate and Native apps | Validate (run 49210995043): `scripts/check.py` on windows-2025 with Python 3.11 and 3.13, macos-15 with 3.11, macos-26 with 3.13. Native apps (runs 49210995157 and 49210989016): WinUI and SwiftUI builds and tests, element contracts, reference parity. All passed on the head `c28883c` |
+| Local suite | `scripts/check.py --suite relic` on `c28883c` on Windows: 926 tests passed (45 skipped); the packaging suite passed on `511961b` |
+| Agent trial before the fix | A fresh Claude Code subagent with no Relic tools, no model calls and its own `RELIC_HOME`, given only the quick start link and the installed 0.9.0-beta.1 package, finished the offline example (the six verdicts as documented) and the N=3 case, but only by writing three scripts against `relic_core.research_tool.handle`: 45 tool calls, about 9 minutes. The person's own Relic data was the same before and after (16 organizations, no research results) |
+| The agent path after the fix | From `c28883c` in a sandbox with the real Lean 4.36 toolchain: preview, import, `trust --yes`, `replay goldbach-campaign/offline --wait` (six of six as expected, 38 s), `replay goldbach-campaign/case-n3 --wait` (original refuted, counterexample verified, revision unverified; 6 s), then `research` submit, `verify --wait` (target), a self-review refused, `graph` and `report --json` |
+| Native Apps | No change since v0.9.0-beta.1 apart from the version |
+
+本版让 agent 能在命令行里把哥德巴赫模板跑完：`research` 和 `replay` 两个子命令、没写重置时间的预算按第一次读到的本周重置停、
+模板 1.0.1 的快速上手改成 agent 照着做的步骤。CI 两端全过；本机 926 个测试全过。修复前，一个只拿到链接的新 agent 靠自己写
+脚本调内部接口才做完两个示例（45 次工具调用）；修复后在沙箱里用真 Lean 照页面命令跑：离线示例六项全对（38 秒），纠错案例对
+（6 秒）。原生 App 除版本号外没有变化。
+
 ## v0.9.0-beta.1 — 2026-12-13
 
 PR #53 on `main` `17d3018` (the release of v0.8.2-beta.1) plus the release commit (guides, changelog, this record).
