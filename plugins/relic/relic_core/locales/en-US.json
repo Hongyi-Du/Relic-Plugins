@@ -187,7 +187,7 @@
  "chart.load_failed": "Couldn't load the organization chart: {error}",
  "chart.no_leader": "No leader yet",
  "chart.open_hint": "Open “{name}”",
- "chart.pan_hint": "Drag to move, scroll to zoom, double-click empty space to fit",
+ "chart.pan_hint": "Drag or scroll to move, Ctrl+scroll to zoom, double-click empty space to fit",
  "chart.shared": "Shared {n}",
  "chart.shared_tip": "{member} also sits in {orgs}",
  "chart.show_closed": "Show closed",

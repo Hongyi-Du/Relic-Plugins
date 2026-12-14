@@ -57,6 +57,21 @@
   - 安装器最后的提示也改成新版 Codex 的位置：Codex 还没信任 Relic 的钩子时，提示在 Codex 桌面版的「插件」里打开
     Relic 点「全部信任」（或在「设置 → Hooks」里信任），命令行版 Codex 输 `/hooks`。原来只写了 `/hooks`，桌面版
     聊天框已经不认这个命令。
+- The organization chart fits on one screen when it can, and otherwise grows downwards instead of into a long strip.
+  Its cards are narrower and taller (the name may take two lines; decisions and shared members show only when there
+  are any). The organizations under a department hang in a column below it when that keeps the chart on one screen;
+  among the ways to lay it out, the chart takes the one that shows it largest, a narrower one when the sizes are close.
+  When nothing fits at a readable size (75%), it keeps its full width readable, starts at the top and continues below.
+  Scrolling now moves the chart; Ctrl+scroll (⌘ or Ctrl on a Mac) or a pinch zooms. On 2026-12-14 the person's 16
+  organizations made a strip of 11 columns that fitted the window at about 45%; they now fit at about 91%. Windows and
+  macOS compute the same layout: `scripts/orgchart_layout.py` is the reference and writes
+  `native/fixtures/orgchart-layout.json`, which both clients' tests check card by card and line by line.
+  - 组织关系图能放进一屏时就放进一屏，放不下就往下延伸，不再拉成很长的一条横排。卡片改得更窄更高（名字可以占两行；有待决定
+    的事、有兼任的成员时才显示这两项）。能保住一屏时，部门下面的组织竖着挂在它下面；在各种排法里取显示得最大的一种，大小
+    差不多时取更窄的。哪种都没法以能看清的大小（75%）放下时，宽度保持能看清，从顶部开始往下延伸。滚动现在是移动关系图；
+    按住 Ctrl 滚动（Mac 上 ⌘ 或 Ctrl）或双指捏合是缩放。2026-12-14 你的 16 个组织排成 11 列的横条，缩到约 45% 才放得下；
+    现在约 91%。Windows 和 macOS 算的是同一个排版：参考实现是 `scripts/orgchart_layout.py`，它生成
+    `native/fixtures/orgchart-layout.json`，两端的测试逐张卡片、逐条连线核对。
 
 ## v0.9.1-beta.1 — 2026-12-14
 
