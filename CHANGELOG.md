@@ -1,6 +1,6 @@
 # Changelog / 更新记录
 
-## v0.9.1-beta.1 — Unreleased
+## v0.9.1-beta.1 — 2026-12-14
 
 Plugin **0.20.1-beta.1**. An agent given the Goldbach template's quick start can now do all of it from a terminal,
 and a budget of `{}` really stops at the weekly reset. A fresh agent that had only the quick start link finished the

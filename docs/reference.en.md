@@ -1,6 +1,6 @@
 # Tools and configuration reference
 
-v0.9.0-beta.1 (plugin 0.20.0-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
+v0.9.1-beta.1 (plugin 0.20.1-beta.1): one engine and tool set for Windows and macOS Apple silicon. Opening a store
 from before v0.7 adds `activity.paths`: an irreversible automatic schema migration with no automatic downgrade. Back
 up before upgrading; restore that backup to roll back.
 
