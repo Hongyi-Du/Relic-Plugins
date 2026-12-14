@@ -175,7 +175,7 @@
  "chart.load_failed": "没能读取组织关系图：{error}",
  "chart.no_leader": "还没有负责人",
  "chart.open_hint": "打开「{name}」",
- "chart.pan_hint": "拖动可以移动，滚轮可以缩放，双击空白处适应窗口",
+ "chart.pan_hint": "拖动或滚动可以移动，按住 Ctrl 滚动可以缩放，双击空白处适应窗口",
  "chart.shared": "兼任 {n}",
  "chart.shared_tip": "{member} 也在：{orgs}",
  "chart.show_closed": "显示已关闭的",

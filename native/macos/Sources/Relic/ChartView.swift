@@ -16,7 +16,9 @@ struct ChartView: View {
     @State private var fitFocus = ""
     @State private var draggedUntil = Date.distantPast
     @State private var viewport = CGSize(width: 760, height: 360)
-    private var layout: OrganizationLayout { OrganizationLayout(chart["orgs"].rows.filter { showEnded || $0["status"].text == "active" }) }
+    /// The same layout as Windows (Relic.Core OrganizationLayout; scripts/orgchart_layout.py is the reference): it fits the
+    /// viewport when it can at a readable scale, and otherwise keeps its width readable and continues downwards.
+    private var layout: OrganizationLayout { OrganizationLayout(chart["orgs"].rows.filter { showEnded || $0["status"].text == "active" }, viewport: viewport) }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -35,20 +37,26 @@ struct ChartView: View {
                     IconButton(title: m.t("common.close"), icon: "x", radius: 8) { m.sheet = nil }.padding(.top, 9).padding(.trailing, 12)
                 }
             ChartLegend()
-            let graph = layout
+            let graph = layout, centers = graph.centers, plane = planeSize(graph)
             ZStack(alignment: .topLeading) {
                 Color.clear.contentShape(Rectangle())
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(edges(graph).enumerated()), id: \.offset) { index, edge in
-                        ChartEdgeView(edge: edge, plane: graph.size, index: index)
+                        ChartEdgeView(edge: edge, plane: plane, index: index)
                     }
                     ForEach(Array(graph.nodes.enumerated()), id: \.offset) { _, node in
-                        card(node).position(graph.centers[node["id"].text] ?? .zero)
+                        card(node).position(centers[node["id"].text] ?? .zero)
                     }
-                }.frame(width: graph.size.width, height: graph.size.height).scaleEffect(zoom, anchor: .topLeading).offset(x: offset.width.rounded(), y: offset.height.rounded())
+                }.frame(width: plane.width, height: plane.height).scaleEffect(zoom, anchor: .topLeading).offset(x: offset.width.rounded(), y: offset.height.rounded())
                 if graph.nodes.isEmpty { Text(m.t("chart.empty")).padding(30) }
             }.frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity).clipped().modifier(RecordedSurface(background: RelicStyle.sidebar, kind: "card")).background(GeometryReader { proxy in Color.clear.onAppear { viewport = proxy.size; if autoFit { fit() } }.onChange(of: proxy.size) { viewport = proxy.size; if autoFit { fit() } } })
-                .background(WheelZoomCapture { delta, point in zoomAt(zoom * exp(-delta * 0.0015), at: point) })
+                .background(ChartWheelCapture { event, point in
+                    // Scrolling moves the chart (it may continue below the window); with ⌘ or Ctrl it zooms, as a pinch does.
+                    if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { zoomAt(zoom * exp(-event.scrollingDeltaY * 0.0015), at: point); return }
+                    let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+                    offset.width += event.scrollingDeltaX * unit; offset.height += event.scrollingDeltaY * unit
+                    autoFit = false; clamp(); baseOffset = offset
+                })
                 .focusable().onMoveCommand { direction in
                     switch direction { case .left: offset.width += 60; case .right: offset.width -= 60; case .up: offset.height += 60; case .down: offset.height -= 60; default: break }
                     autoFit = false; clamp(); baseOffset = offset
@@ -79,21 +87,25 @@ struct ChartView: View {
         return Button {
             guard Date() > draggedUntil else { return }; m.run { try await m.select(node["id"].text); m.sheet = nil }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     OrganizationBadge(node: node)
-                    ReferenceLabel(node["name"].text, size: 13, weight: 650, owner: identity).frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
                     if node["cabinet"].flag { ChartChip(text: m.t("org.cabinet_chip"), tone: "sec", weight: 600) }
-                    if node["kind"].text == "subgroup" { ChartChip(text: m.t("org.kind_subgroup"), weight: 650) }
-                    if node["status"].text != "active" { ChartChip(text: m.t(node["status"].text == "closed" ? "org.status_closed" : "org.status_dissolved"), weight: 650) }
-                }
-                ReferenceLabel(leader, size: 11.5, color: RelicStyle.secondary, owner: identity)
+                    if node["kind"].text == "subgroup" { ChartChip(text: m.t("org.kind_subgroup"), weight: 600) }
+                    if node["status"].text != "active" { ChartChip(text: m.t(node["status"].text == "closed" ? "org.status_closed" : "org.status_dissolved"), weight: 600) }
+                }.frame(height: 22)
+                ReferenceLabel(node["name"].text, size: 13, weight: 650, lineHeight: 18, lines: 2, owner: identity)
+                    .frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 36, alignment: .top).padding(.top, 4)
+                ReferenceLabel(leader, size: 11.5, color: RelicStyle.secondary, lineHeight: 18, owner: identity)
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 18).padding(.top, 2)
                 HStack(spacing: 6) {
                     ReferenceLabel(m.t("common.members", ["n": node["members"].text]), size: 11.5, color: RelicStyle.secondary, owner: identity)
-                    ChartChip(text: m.t("chart.decisions", ["n": node["decisions"].text]), tone: node["decisions"].integer > 0 ? "warn" : "")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if node["decisions"].integer > 0 { ChartChip(text: m.t("chart.decisions", ["n": node["decisions"].text]), tone: "warn") }
                     if sharedCount(node) > 0 { ChartChip(text: m.t("chart.shared", ["n": String(sharedCount(node))]), tone: "sec").help(sharedTip(node)) }
-                }
-            }.padding(.horizontal, 12).padding(.vertical, 9).frame(width: OrganizationLayout.card.width, height: OrganizationLayout.card.height, alignment: .leading)
+                }.frame(height: 20).padding(.top, 2)
+            }.padding(.horizontal, 12).frame(width: OrganizationLayout.card.width, height: OrganizationLayout.card.height, alignment: .center)
                 .environment(\.nativeElementParent, identity)
                 .modifier(RecordedSurface(background: node["cabinet"].flag ? RelicStyle.mix(RelicStyle.violetSoft, RelicStyle.card, fraction: 0.75) : RelicStyle.card,
                     border: hovered == node["id"].text ? RelicStyle.muted : node["cabinet"].flag || node["governance"].text == "peer" ? RelicStyle.violet : RelicStyle.border, borderWidth: 1, radius: 12, kind: "chart-node", owner: identity, hovered: hovered == node["id"].text,
@@ -114,41 +126,39 @@ struct ChartView: View {
         if sharedCount(node) > 0 { parts.append(m.t("chart.shared", ["n": String(sharedCount(node))])) }
         return parts.filter { !$0.isEmpty }.joined(separator: " ")
     }
+    private func n(_ value: CGFloat) -> String { String(format: "%g", Double(value)) }
     private func edges(_ graph: OrganizationLayout) -> [ChartEdge] {
-        func n(_ value: CGFloat) -> String { String(format: "%g", Double(value)) }
-        var result: [ChartEdge] = []
-        for node in graph.nodes {
-            let id = node["id"].text
-            guard let parent = graph.parents[id], let a = graph.centers[parent], let b = graph.centers[id] else { continue }
-            let top = a.y + 40, bottom = b.y - 40, middle = (top + bottom) / 2
-            result.append(ChartEdge(path: "M" + n(a.x) + "," + n(top) + "V" + n(middle) + "H" + n(b.x) + "V" + n(bottom), color: RelicStyle.faint, width: 1.4, dash: [], opacity: 1))
+        let result = graph.lines.map { line in
+            ChartEdge(path: "M" + line.points.map { n($0.x) + "," + n($0.y) }.joined(separator: "L"), color: RelicStyle.faint, width: 1.4,
+                      dash: line.ended ? [3, 3] : [], opacity: line.ended ? 0.7 : 1)
         }
-        if showShared {
-            var pairIndices: [String: Int] = [:]
-            for shared in chart["shared"].rows {
-                let seats = shared["seats"].rows.filter { graph.centers[$0["org"].text] != nil }
-                for first in seats.indices { for next in seats.indices where next > first {
-                    let pair = [seats[first], seats[next]].sorted { $0["org"].text < $1["org"].text }
-                    let aid = pair[0]["org"].text, bid = pair[1]["org"].text, key = aid + "/" + bid
-                    guard aid != bid else { continue }
-                    let tip = m.t("chart.link_tip", ["member": pair[0]["member"].text == pair[1]["member"].text ? pair[0]["member"].text : pair[0]["member"].text + " / " + pair[1]["member"].text, "a": orgName(aid), "b": orgName(bid)])
-                    if let index = pairIndices[key] { result[index].tip += "\n" + tip; continue }
-                    pairIndices[key] = result.count
-                    let a = graph.centers[aid]!, b = graph.centers[bid]!
-                    let d: String
-                    if abs(a.x - b.x) >= OrganizationLayout.card.width {
-                        let left = a.x < b.x ? a : b, right = a.x < b.x ? b : a, x1 = left.x + 118, x2 = right.x - 118, middle = (x1 + x2) / 2
-                        d = "M" + n(x1) + "," + n(left.y) + "C" + n(middle) + "," + n(left.y) + " " + n(middle) + "," + n(right.y) + " " + n(x2) + "," + n(right.y)
-                    } else {
-                        let x1 = a.x + 118, x2 = b.x + 118, outside = max(x1,x2) + 32
-                        d = "M" + n(x1) + "," + n(a.y) + "C" + n(outside) + "," + n(a.y) + " " + n(outside) + "," + n(b.y) + " " + n(x2) + "," + n(b.y)
-                    }
-                    let hot = !hovered.isEmpty && [aid,bid].contains(hovered)
-                    result.append(ChartEdge(path: d, color: RelicStyle.violet, width: hot ? 2 : 1.2, dash: [4,3], opacity: hovered.isEmpty ? 0.5 : hot ? 1 : 0.12, tip: tip))
-                } }
-            }
+        return result + links(graph)
+    }
+    /// The curves between organizations that share a member, one per pair, with every shared member in its tip.
+    private func links(_ graph: OrganizationLayout) -> [ChartEdge] {
+        guard showShared else { return [] }
+        let corners = Dictionary(uniqueKeysWithValues: graph.cards.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) })
+        var result: [ChartEdge] = [], pairIndices: [String: Int] = [:]
+        for shared in chart["shared"].rows {
+            let seats = shared["seats"].rows.filter { corners[$0["org"].text] != nil }
+            for first in seats.indices { for next in seats.indices where next > first {
+                let pair = [seats[first], seats[next]].sorted { $0["org"].text < $1["org"].text }
+                let aid = pair[0]["org"].text, bid = pair[1]["org"].text, key = aid + "/" + bid
+                guard aid != bid else { continue }
+                let tip = m.t("chart.link_tip", ["member": pair[0]["member"].text == pair[1]["member"].text ? pair[0]["member"].text : pair[0]["member"].text + " / " + pair[1]["member"].text, "a": orgName(aid), "b": orgName(bid)])
+                if let index = pairIndices[key] { result[index].tip += "\n" + tip; continue }
+                pairIndices[key] = result.count
+                let curve = OrganizationLayout.link(corners[aid]!, corners[bid]!)
+                let d = "M" + n(curve[0].x) + "," + n(curve[0].y) + "C" + n(curve[1].x) + "," + n(curve[1].y) + " " + n(curve[2].x) + "," + n(curve[2].y) + " " + n(curve[3].x) + "," + n(curve[3].y)
+                let hot = !hovered.isEmpty && [aid, bid].contains(hovered)
+                result.append(ChartEdge(path: d, color: RelicStyle.violet, width: hot ? 2 : 1.2, dash: [4, 3], opacity: hovered.isEmpty ? 0.5 : hot ? 1 : 0.12, tip: tip))
+            } }
         }
         return result
+    }
+    /// The plane: the layout, and room on the right for links that bend outside the cards.
+    private func planeSize(_ graph: OrganizationLayout) -> CGSize {
+        CGSize(width: graph.size.width + (links(graph).isEmpty ? 0 : OrganizationLayout.bulge), height: graph.size.height)
     }
     private func orgName(_ id: String) -> String { chart["orgs"].rows.first { $0["id"].text == id }?["name"].text ?? id }
     private func sharedCount(_ node: Node) -> Int { chart["shared"].rows.filter { $0["seats"].rows.contains { $0["org"].text == node["id"].text } }.count }
@@ -159,9 +169,9 @@ struct ChartView: View {
         }.joined(separator: "\n")
     }
     private func fit() {
-        var bounds = layout.bounds(focus: fitFocus); if showShared && !chart["shared"].rows.isEmpty { bounds.size.width += 32 }
-        zoom = max(0.15, min(1, (viewport.width - 56) / bounds.width, (viewport.height - 56) / bounds.height))
-        offset = CGSize(width: (viewport.width - bounds.width * zoom) / 2 - bounds.minX * zoom, height: max(28, (viewport.height - bounds.height * zoom) / 2) - bounds.minY * zoom)
+        // All of it when it fits at a readable scale; otherwise its full width from the top, continuing below.
+        let graph = layout, view = OrganizationLayout.firstView(graph.bounds(focus: fitFocus, links: !links(graph).isEmpty), viewport: viewport)
+        zoom = view.scale; offset = CGSize(width: view.x, height: view.y)
         lastZoom = zoom; baseOffset = offset
     }
     private func zoomAt(_ requested: CGFloat, at point: CGPoint? = nil, remember: Bool = true) {
@@ -169,16 +179,16 @@ struct ChartView: View {
         offset = CGSize(width: point.x - (point.x - offset.width) * ratio, height: point.y - (point.y - offset.height) * ratio)
         zoom = next; autoFit = false; clamp(); if remember { lastZoom = zoom }; baseOffset = offset
     }
-    private func clamp() { offset.width = min(viewport.width - 80, max(80 - layout.size.width * zoom, offset.width)); offset.height = min(viewport.height - 80, max(80 - layout.size.height * zoom, offset.height)) }
+    private func clamp() { let plane = planeSize(layout); offset.width = min(viewport.width - 80, max(80 - plane.width * zoom, offset.width)); offset.height = min(viewport.height - 80, max(80 - plane.height * zoom, offset.height)) }
 }
 
-struct WheelZoomCapture: NSViewRepresentable {
-    var zoom: (CGFloat, CGPoint) -> Void
-    func makeNSView(context: Context) -> CaptureView { let view = CaptureView(); view.zoom = zoom; return view }
-    func updateNSView(_ nsView: CaptureView, context: Context) { nsView.zoom = zoom }
+struct ChartWheelCapture: NSViewRepresentable {
+    var scroll: (NSEvent, CGPoint) -> Void
+    func makeNSView(context: Context) -> CaptureView { let view = CaptureView(); view.scroll = scroll; return view }
+    func updateNSView(_ nsView: CaptureView, context: Context) { nsView.scroll = scroll }
     static func dismantleNSView(_ nsView: CaptureView, coordinator: ()) { nsView.removeMonitor() }
     final class CaptureView: NSView {
-        var zoom: ((CGFloat, CGPoint) -> Void)?
+        var scroll: ((NSEvent, CGPoint) -> Void)?
         var monitor: Any?
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -187,7 +197,7 @@ struct WheelZoomCapture: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
                 let point = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(point) else { return event }; self.zoom?(event.scrollingDeltaY, point); return nil
+                guard self.bounds.contains(point) else { return event }; self.scroll?(event, point); return nil
             }
         }
         func removeMonitor() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
