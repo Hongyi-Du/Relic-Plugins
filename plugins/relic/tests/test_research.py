@@ -243,6 +243,8 @@ class CorrectionCase(ResearchBase):
             return value
 
         for step in case["steps"]:
+            if step["op"] == "verify":
+                continue  # the check itself runs where Lean is (scripts/relic_template.py replay; tests: CommandLine)
             args = {k: fill(v) for k, v in step["args"].items() if k != "files"}
             out = self.r(actors[step["member"]], step["op"], **args)
             if step.get("as"):

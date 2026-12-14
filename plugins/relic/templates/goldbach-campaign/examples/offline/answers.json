@@ -1,9 +1,9 @@
 {
  "problem": "小偶数的哥德巴赫验证（离线示例）",
  "statement_text": "60 以内每个不小于 4 的偶数都是两个素数之和。",
- "statement_lean": "（把 examples/offline/target.lean 的全文贴在这里）",
+ "statement_lean": "/-- 试除法判素数，只用 Lean 核心库。 -/\ndef isPrime (p : Nat) : Bool :=\n  Nat.ble 2 p && (List.range p).all (fun d => Nat.blt d 2 || p % d != 0)\n\n/-- n 能写成两个素数之和。 -/\ndef goldbachHolds (n : Nat) : Bool :=\n  (List.range (n + 1)).any (fun p => isPrime p && isPrime (n - p))\n\n/-- 0 到 N 之间，每个不小于 4 的偶数都能写成两个素数之和。 -/\ndef checkUpTo (N : Nat) : Bool :=\n  (List.range (N + 1)).all (fun n => Nat.blt n 4 || n % 2 == 1 || goldbachHolds n)\n\n/-- 冻结的目标：60 以内的偶数都满足哥德巴赫。证明留空，由成员补。 -/\ntheorem goldbach_upto : checkUpTo 60 = true\n",
  "lean_project": "",
- "workspace": "（你自己的文件夹的完整路径）",
+ "workspace": "",
  "seats": {
   "lead": {
    "harness": "claude-code",
@@ -32,17 +32,5 @@
    "same_as": "lead"
   }
  },
- "budget": {
-  "claude": {
-   "baseline": 0,
-   "allow": 2,
-   "reset": "2026-12-20T00:00:00Z",
-   "reader": "manual"
-  },
-  "codex": {
-   "baseline": 0,
-   "allow": 2,
-   "reset": "2026-12-20T00:00:00Z"
-  }
- }
+ "budget": {}
 }

@@ -59,6 +59,17 @@
     "scope": "所有 N ≥ 1",
     "body": "按奇素因子的个数归纳，每多一个奇素因子，乘积的平方至多乘上……（待独立核验）"
    }
+  },
+  {
+   "member": "skeptic",
+   "op": "verify",
+   "args": {
+    "ref": "{F_counter}",
+    "verifier": "lean-core"
+   },
+   "expect": {
+    "verdict": "counterexample"
+   }
   }
  ],
  "expect": {

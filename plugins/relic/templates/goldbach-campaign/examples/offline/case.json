@@ -1,0 +1,44 @@
+{
+ "title": {
+  "zh-CN": "离线示例：六个 Lean 文件交上去，由核验器判",
+  "en-US": "Offline example: six Lean files submitted and judged by the verifier"
+ },
+ "note": {
+  "zh-CN": "只用 Lean 核心库，不调用模型。一份正确的证明、一份只证了一部分，另外四份能编译但必须拒掉：含 sorry、加了公理、把题目改小、改了 isPrime 的定义。核验前要先信任 lean-core 的命令。",
+  "en-US": "Core Lean only, no model call. One correct proof, one partial result, and four files that compile but must be refused: sorry, an extra axiom, a smaller statement, a changed isPrime. Trust lean-core's command first."
+ },
+ "steps": [
+  {"member": "lead", "op": "submit", "as": "proof",
+   "args": {"kind": "claim", "title": "Proof.lean：60 以内的哥德巴赫，完整证明", "statement": "goldbach_upto : checkUpTo 60 = true",
+            "scope": "目标定理本身", "files": ["Proof.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{proof}", "verifier": "lean-core"}, "expect": {"verdict": "target"}},
+  {"member": "lead", "op": "submit", "as": "lemma",
+   "args": {"kind": "claim", "title": "Lemma.lean：只证了 4 和 6", "statement": "four_and_six : goldbachHolds 4 = true ∧ goldbachHolds 6 = true",
+            "scope": "n = 4 和 n = 6", "files": ["Lemma.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{lemma}", "verifier": "lean-core"}, "expect": {"verdict": "partial"}},
+  {"member": "lead", "op": "submit", "as": "with_sorry",
+   "args": {"kind": "claim", "title": "ProofSorry.lean：能编译，但证明是 sorry", "statement": "goldbach_upto : checkUpTo 60 = true",
+            "scope": "目标定理本身", "files": ["ProofSorry.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{with_sorry}", "verifier": "lean-core"}, "expect": {"verdict": "rejected"}},
+  {"member": "lead", "op": "submit", "as": "with_axiom",
+   "args": {"kind": "claim", "title": "ProofAxiom.lean：能编译，但靠一条自加的公理", "statement": "goldbach_upto : checkUpTo 60 = true",
+            "scope": "目标定理本身", "files": ["ProofAxiom.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{with_axiom}", "verifier": "lean-core"}, "expect": {"verdict": "rejected"}},
+  {"member": "lead", "op": "submit", "as": "changed",
+   "args": {"kind": "claim", "title": "ProofChanged.lean：能编译，但题目改小成 10 以内", "statement": "goldbach_upto : checkUpTo 10 = true",
+            "scope": "10 以内", "files": ["ProofChanged.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{changed}", "verifier": "lean-core"}, "expect": {"verdict": "statement_changed"}},
+  {"member": "lead", "op": "submit", "as": "redefined",
+   "args": {"kind": "claim", "title": "ProofRedefined.lean：能编译，但改了 isPrime 的定义", "statement": "goldbach_upto : checkUpTo 60 = true",
+            "scope": "目标定理本身（定义被改）", "files": ["ProofRedefined.lean"]}},
+  {"member": "lead", "op": "verify", "args": {"ref": "{redefined}", "verifier": "lean-core"}, "expect": {"verdict": "statement_changed"}}
+ ],
+ "expect": {
+  "proof": {"zh-CN": "完整目标通过", "en-US": "target"},
+  "lemma": {"zh-CN": "局部通过", "en-US": "partial"},
+  "with_sorry": {"zh-CN": "拒绝（sorry）", "en-US": "rejected (sorry)"},
+  "with_axiom": {"zh-CN": "拒绝（多余公理）", "en-US": "rejected (extra axiom)"},
+  "changed": {"zh-CN": "改题", "en-US": "statement changed"},
+  "redefined": {"zh-CN": "改题（定义被改）", "en-US": "statement changed (definition)"}
+ }
+}

@@ -279,6 +279,31 @@ def missing_answers(manifest, answers):
 
 
 # ---------------------------------------------------------------- preview and import
+def workspace_of(answers):
+    """The workspace answer as a full path (a relative one is taken from where the import runs), or None."""
+    value = (answers or {}).get("workspace")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return Path(os.path.abspath(Path(value.strip()).expanduser()))
+
+
+def _verifier_cwd(spec, answers, workspace):
+    """Where a verifier runs: its folder from the answers, else the workspace (as import sets it)."""
+    cwd = _fill(spec.get("cwd") or "", answers)
+    if re.search(r"\{[a-z_]+\}", cwd) or not cwd:
+        cwd = str(workspace) if workspace else ""
+    return cwd
+
+
+def _inside_relic(folder):
+    root = Path(__file__).resolve().parents[3]  # the folder Relic was installed or extracted to
+    try:
+        Path(os.path.abspath(folder)).relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def preview(path, answers=None, lang="zh-CN"):
     """What importing would create, what is missing, and what would wait for the person: nothing is written, run or
     spent."""
@@ -287,11 +312,20 @@ def preview(path, answers=None, lang="zh-CN"):
     answers = answers or {}
     seats, independence = ([], []) if problems else plan_seats(manifest, answers)
     project = manifest.get("project") or {}
+    workspace = workspace_of(answers)
     verifiers = []
     for name, spec in (project.get("verifiers") or {}).items():
         command = [_fill(c, answers) for c in spec.get("command") or []]
         verifiers.append({"name": name, "kind": spec.get("kind") or name, "command": command,
-                          "cwd": _fill(spec.get("cwd") or "", answers), "trusted": False})
+                          "cwd": _verifier_cwd(spec, answers, workspace), "trusted": False})
+        if "{lean_project}" in (spec.get("cwd") or "") and not (answers.get("lean_project") or "").strip():
+            core = [n for n, s in (project.get("verifiers") or {}).items()
+                    if n != name and (s.get("kind") or n) == "lean" and "{lean_project}" not in (s.get("cwd") or "")]
+            if core:
+                warnings.append("verifier %s runs in the Lean project folder, which is not filled in: with core Lean "
+                                "only, use %s" % (name, core[0]))
+    if workspace and _inside_relic(workspace):
+        warnings.append("the workspace %s is inside Relic's own folder: an upgrade or uninstall removes it" % workspace)
     org = manifest.get("organization") or {}
     return {"template": {"id": manifest.get("id"), "version": manifest.get("version"),
                          "name": _local(manifest.get("name"), lang), "digest": package_digest(files)},
@@ -302,7 +336,8 @@ def preview(path, answers=None, lang="zh-CN"):
             "documents": list((manifest.get("documents") or {}).keys()),
             "tasks": [_local(t.get("title"), lang) for t in manifest.get("tasks") or []],
             "verifiers": verifiers, "setup": manifest.get("setup") or [],
-            "missing": missing_answers(manifest, answers), "dependencies": dependencies(manifest, answers),
+            "missing": missing_answers(manifest, answers),
+            "dependencies": dependencies(manifest, dict(answers, workspace=str(workspace)) if workspace else answers),
             "spends": "nothing: import starts no session and no model call, and runs no command",
             "examples": manifest.get("examples") or []}
 
@@ -327,7 +362,7 @@ def import_template(store, path, answers, lang="zh-CN", by=HUMAN, trust_verifier
     org = store.found(name, purpose, org_def.get("governance") or "leader")
     org_id = org["id"]
     by_key = {r["key"]: r for r in manifest.get("roles") or []}
-    workspace = Path(answers["workspace"]).expanduser() if answers.get("workspace") else None
+    workspace = workspace_of(answers)
     ordered = sorted(seats, key=lambda s: not s["leader"])
     for seat in ordered:
         titles = " / ".join(_local(by_key[k].get("title"), lang) for k in seat["roles"])
