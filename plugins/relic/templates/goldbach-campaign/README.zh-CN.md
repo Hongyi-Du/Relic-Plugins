@@ -17,9 +17,11 @@
 
 ## 给 agent 的步骤：离线跑一遍（约 2 分钟，不调用模型）
 
-在 Relic 安装目录里打开终端，下面的命令都在这里运行。文件路径一律写完整路径；Windows 上用带盘符的写法（盘符、冒号、斜杠），Git Bash 里那种以 `/盘符/` 开头的写法 Python 不认。
+在 Relic 安装目录里打开终端，下面的命令都在这里运行。
 
-1. 复制填好的离线答案，只改一处：把 `workspace` 填成你自己的一个文件夹的完整路径（不要放在 Relic 安装目录里，升级会删掉）。
+数据写在哪：Relic 的数据目录，默认是你主目录下的 `.relic`。这样导入的示例组织会出现在你的 Relic App 里，能在科研工作台里看。想和已有的 Relic 数据分开、试完整个删掉，就先在这个终端里把环境变量 `RELIC_HOME` 设成一个新的空文件夹（PowerShell：`$env:RELIC_HOME = "<完整路径>"`；bash：`export RELIC_HOME="<完整路径>"`），下面每条命令都在这个终端里跑，试完删掉那个文件夹即可；这样 Relic App 里看不到这个组织。文件路径一律写完整路径；Windows 上用带盘符的写法（盘符、冒号、斜杠），Git Bash 里那种以 `/盘符/` 开头的写法 Python 不认。
+
+1. 把填好的离线答案复制到任意位置（比如你的工作文件夹），只改一处：把 `workspace` 填成你自己的一个文件夹的完整路径（不要放在 Relic 安装目录里，升级会删掉）。这个文件夹不用先建，导入时会建好，每个席位一个子目录。
 
    ```
    plugins/relic/templates/goldbach-campaign/examples/offline/answers.json
@@ -27,7 +29,7 @@
 
    这份答案里题目、原命题、Lean 目标（`target.lean` 的全文）、席位和预算（`{}`）都填好了。
 
-2. 预览。它会列出要建的组织、席位、核验命令和依赖检查，什么都不写、不运行、不花钱。`还没填的` 一行应该是空的。
+2. 预览。它会列出要建的组织、席位、核验命令和依赖检查，什么都不写、不运行、不花钱。输出里不应该出现「还没填的」那一行。
 
    ```
    python -X utf8 scripts/relic_template.py preview goldbach-campaign --answers <answers.json 的完整路径>
@@ -39,13 +41,13 @@
    python -X utf8 scripts/relic_template.py import goldbach-campaign --answers <answers.json 的完整路径>
    ```
 
-4. 信任 `lean-core` 核验器。命令是 `lean {file}`，在工作区里运行。先给人看命令；人同意了再加 `--yes`，不加的话它会等人输入 yes。
+4. 信任 `lean-core` 核验器。命令是 `lean {file}`，在工作区里运行，第 2 步预览的「核验命令」那几行就是它。先给人看命令；人同意了再加 `--yes`，不加的话它会等人输入 yes。
 
    ```
    python -X utf8 scripts/relic_template.py trust --org <组织 id> --verifier lean-core --yes
    ```
 
-5. 跑离线示例：以负责人身份交六个 Lean 文件，逐个核验，再和预期对照。每一行都应该是 ✓，命令的退出码是 0。
+5. 跑离线示例：以负责人身份交六个 Lean 文件，逐个核验，再和预期对照。每个核验行都应该以 ✓ 结尾，命令的退出码是 0。最后「结果」一段里，被拒绝或判为改题的成果等级仍是「未核验」：等级只会被通过的核验抬高，它们的结论看各行 → 后面的核验记录（V1、V2……）。
 
    ```
    python -X utf8 scripts/relic_template.py replay goldbach-campaign/offline --org <组织 id> --wait
@@ -74,7 +76,7 @@
    python -X utf8 scripts/relic_template.py report --org <组织 id>
    ```
 
-打开 Relic App，工具栏上的「科研工作台」（烧瓶按钮）里能看到同样的成果、核验、纠错链和报告。
+打开 Relic App，工具栏上的「科研工作台」（烧瓶按钮）里能看到同样的成果、核验、纠错链和报告（没设 `RELIC_HOME` 时）。离线示例故意交了几份同一道题的坏证明，报告的「重复工作」会把它们列在完整证明那一项下面，这是预期的。
 
 ## 在命令行里交成果、核验、审查
 
@@ -88,7 +90,7 @@ python -X utf8 scripts/relic_template.py research --org <id> brief
 python -X utf8 scripts/relic_template.py research --org <id> help
 ```
 
-结果都按 JSON 打出来。常用的还有 `list`、`read ref=F3`、`graph`、`checks`。
+结果按 JSON 打出来；`brief`、`graph` 在 JSON 后面还跟一段给人看的文字。常用的还有 `list`、`read ref=F3`、`graph`、`checks`。
 
 ## 真开攻
 

@@ -13,11 +13,13 @@ You need Relic 0.9.1 or later ([download page](https://hongyidu.ai/relic/en/plug
 `Relic.app/Contents/Resources/engine`), Python 3.11+, and Lean 4 (elan) for the checks. The offline example needs no
 `install.py`, no Mathlib and no model client. A session that has just installed Relic has no Relic tools until it
 restarts, so everything below goes through `scripts/relic_template.py`. Run it in the Relic folder and give full paths.
+Relic keeps its data in `.relic` in your home folder, so the example organization shows in your Relic App; to keep
+a trial apart and delete it afterwards, set `RELIC_HOME` to a new empty folder in that terminal first.
 
 1. Copy `plugins/relic/templates/goldbach-campaign/examples/offline/answers.json` and set `workspace` to the full path
    of a folder of your own (not inside Relic's folder). Everything else is filled in, the budget is `{}`.
 2. `python -X utf8 scripts/relic_template.py preview goldbach-campaign --answers <answers.json>`: what will be
-   created and what this computer lacks; nothing is written, run or spent.
+   created and what this computer lacks; nothing is written, run or spent. No line should list missing answers.
 3. `python -X utf8 scripts/relic_template.py import goldbach-campaign --answers <answers.json>`: a new organization
    (its id starts with `org_`); no session starts, no model is called, no command runs.
 4. `python -X utf8 scripts/relic_template.py trust --org <id> --verifier lean-core --yes` once the person has read the

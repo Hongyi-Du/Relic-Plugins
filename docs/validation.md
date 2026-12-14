@@ -13,11 +13,13 @@ none, and the Goldbach template 1.0.1 with a quick start an agent follows.
 | Agent trial before the fix | A fresh Claude Code subagent with no Relic tools, no model calls and its own `RELIC_HOME`, given only the quick start link and the installed 0.9.0-beta.1 package, finished the offline example (the six verdicts as documented) and the N=3 case, but only by writing three scripts against `relic_core.research_tool.handle`: 45 tool calls, about 9 minutes. The person's own Relic data was the same before and after (16 organizations, no research results) |
 | The agent path after the fix | From `c28883c` in a sandbox with the real Lean 4.36 toolchain: preview, import, `trust --yes`, `replay goldbach-campaign/offline --wait` (six of six as expected, 38 s), `replay goldbach-campaign/case-n3 --wait` (original refuted, counterexample verified, revision unverified; 6 s), then `research` submit, `verify --wait` (target), a self-review refused, `graph` and `report --json` |
 | Native Apps | No change since v0.9.0-beta.1 apart from the version |
+| Clean-environment acceptance | `scripts/research_acceptance.py --lean` on `f4d1b53` with the real Lean 4.36 toolchain and simulated members: 24 steps, 0 failed |
+| A fresh agent with the published page | A fresh Claude Code subagent (no Relic tools, no model calls, its own `RELIC_HOME`) given only the published quick start and a package built from `f4d1b53` (engine identical to the release's) ran all seven steps with the page's commands: six of six verdicts, the N = 3 case as expected, the report. It did not read Relic's code or call its internals; 20 tool calls, about 4.5 minutes, against 45 calls and three scripts of its own before PR #55. The wording it still had to guess (where the data goes, the preview's line of missing answers, the levels in replay's summary, JSON followed by text) is clarified on `main` after the release |
 
 本版让 agent 能在命令行里把哥德巴赫模板跑完：`research` 和 `replay` 两个子命令、没写重置时间的预算按第一次读到的本周重置停、
 模板 1.0.1 的快速上手改成 agent 照着做的步骤。CI 两端全过；本机 926 个测试全过。修复前，一个只拿到链接的新 agent 靠自己写
 脚本调内部接口才做完两个示例（45 次工具调用）；修复后在沙箱里用真 Lean 照页面命令跑：离线示例六项全对（38 秒），纠错案例对
-（6 秒）。原生 App 除版本号外没有变化。
+（6 秒）。原生 App 除版本号外没有变化。发布后：干净环境验收 24 项全过；再让一个全新 agent 只拿发布的页面和同一提交打的安装包照做，它只用页面上的命令就做完了七步（20 次工具调用、约 4.5 分钟），没读源码、没调内部接口。
 
 ## v0.9.0-beta.1 — 2026-12-13
 
