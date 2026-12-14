@@ -1,13 +1,13 @@
 {
  "format": "relic.template/1",
  "id": "goldbach-campaign",
- "version": "1.0.0",
+ "version": "1.0.1",
  "name": {"zh-CN": "哥德巴赫联合攻关", "en-US": "Goldbach joint campaign"},
  "description": {
   "zh-CN": "多个模型分工攻一道数学题：正向推导、反例搜索、独立审查、Lean 验证和研究记录。先各自独立交，再揭示、交叉审查；成果有版本和来源，被反驳的连带重审，只有核验能提高等级；按你的额度上限和周重置边界停。",
   "en-US": "Several models work one mathematical problem together: derivation, counterexample search, independent review, Lean verification and the research record. Members submit independently, then reveal and cross-review; results carry versions and sources, a refutation marks what builds on it for re-review, only verification raises a result's level, and calls stop at your budget and the weekly reset."
  },
- "requires": {"relic": "0.9.0-beta.1"},
+ "requires": {"relic": "0.9.1-beta.1"},
  "organization": {
   "name": {"zh-CN": "{problem} 联合攻关", "en-US": "{problem}: joint campaign"},
   "purpose": {
@@ -107,16 +107,16 @@
    "example": "4 到 100 之间的每个偶数都是两个素数之和。"},
   {"key": "statement_lean", "kind": "lean", "required": false,
    "label": {"zh-CN": "Lean 目标（定义加目标定理，证明留空）", "en-US": "Lean target (definitions and the target theorem, proof left out)"},
-   "help": {"zh-CN": "核验器逐字比对这些定义和目标定理的陈述；改了就判为改题。", "en-US": "The verifier compares these definitions and the target's statement word for word."},
-   "example": "见 examples/offline/target.lean"},
+   "help": {"zh-CN": "把 .lean 文件的全文贴进来（离线示例是 examples/offline/target.lean）。核验器逐字比对这些定义和目标定理的陈述；改了就判为改题。", "en-US": "The whole .lean file as text (the offline example's is examples/offline/target.lean). The verifier compares these definitions and the target's statement word for word."},
+   "example": ""},
   {"key": "lean_project", "kind": "folder", "required": false,
    "label": {"zh-CN": "Lean 工程目录", "en-US": "Lean project folder"},
    "help": {"zh-CN": "用 Mathlib 时填带 lakefile 的工程；只用 Lean 核心库可留空，用 lean-core 核验器。", "en-US": "A Lake project when you use Mathlib; leave empty for core Lean and the lean-core verifier."},
    "example": ""},
   {"key": "workspace", "kind": "folder", "required": true,
    "label": {"zh-CN": "工作区", "en-US": "Workspace"},
-   "help": {"zh-CN": "你自己的文件夹；每个席位一个子目录，彼此分开。", "en-US": "Your own folder; one subfolder per seat, kept apart."},
-   "example": "goldbach-ws（你自己的文件夹的完整路径）"},
+   "help": {"zh-CN": "你自己的文件夹的完整路径（不要放在 Relic 的安装目录里）；每个席位一个子目录，彼此分开。", "en-US": "The full path of a folder of your own (not inside Relic's install folder); one subfolder per seat, kept apart."},
+   "example": ""},
   {"key": "seats", "kind": "seats", "required": true,
    "label": {"zh-CN": "可用模型", "en-US": "Models"},
    "help": {"zh-CN": "每个角色的客户端（claude-code、codex、antigravity）、模型和方式（session 会话 / calls 一次性调用）；模型少时用 same_as 把角色并到另一个席位，导入时会提示哪些审查不再独立。", "en-US": "Each role's client, model and mode; merge roles with same_as and the preview names the reviews that are no longer independent."},
@@ -128,10 +128,8 @@
                "recorder": {"same_as": "lead"}}},
   {"key": "budget", "kind": "budget", "required": true,
    "label": {"zh-CN": "预算", "en-US": "Budget"},
-   "help": {"zh-CN": "每个账户：本周开始时已用多少（baseline）、本项目最多再用多少百分点（allow）、本周重置时间（reset）。到上限或重置边界就停；读不到用量时有上限的调用会等着。Claude 的用量要你同意用 Claude Code 的登录去查（reader: oauth）。", "en-US": "Per account: used at the start (baseline), how many more points this project may use (allow), the weekly reset. Calls stop at the limit or the reset; without a reading, limited calls wait. Reading Claude's use needs your consent to ask with Claude Code's login (reader: oauth)."},
-   "example": {"claude": {"baseline": 10, "allow": 30, "reset": "2026-12-20T00:00:00Z", "reader": "oauth"},
-               "antigravity:gemini": {"baseline": 20, "allow": 40, "reset": "2026-12-20T00:00:00Z"},
-               "codex": {"baseline": 10, "allow": 20, "reset": "2026-12-20T00:00:00Z"}}}
+   "help": {"zh-CN": "先填 {}：不另设上限，按账户真实余量走，到本周重置就停（Relic 读得到用量的账户；Claude 要写 \"reader\": \"oauth\"，表示同意用 Claude Code 的登录去查）。要限额时按账户写本周开始时已用多少（baseline）和本项目最多再用多少百分点（allow），例如 {\"codex\": {\"baseline\": 10, \"allow\": 20}}；重置时间（reset）不写就用第一次读到的本周重置。设了上限却读不到用量时，调用会等着。", "en-US": "Start with {}: no limit of its own, the account's real allowance, stopping at this week's reset (for accounts Relic can read; Claude needs \"reader\": \"oauth\", your consent to ask with Claude Code's login). To limit an account, give what it had used at the start of the week (baseline) and how many more points this project may use (allow), e.g. {\"codex\": {\"baseline\": 10, \"allow\": 20}}; without a reset, the reset of the first reading this week is kept. A limit Relic cannot read holds its calls."},
+   "example": {}}
  ],
  "examples": [
   {"path": "examples/offline", "title": {"zh-CN": "离线示例：小偶数的哥德巴赫验证（只用 Lean 核心库）", "en-US": "Offline example: Goldbach for small even numbers (core Lean only)"}},

@@ -18,7 +18,7 @@ SCRIPTS = ('install.py','doctor.py','open_app.py','relic_template.py')
 SKIP = {'__pycache__','.git','.DS_Store','.native-fixtures','.pytest_cache','.native-tmp'}
 README = '''# Relic · Public Beta
 
-Relic v0.9.0-beta.1 (plugin 0.20.0-beta.1): one engine and feature set for Windows and macOS Apple silicon.
+Relic v0.9.1-beta.1 (plugin 0.20.1-beta.1): one engine and feature set for Windows and macOS Apple silicon.
 The native Relic App is released separately: Relic-Windows-<version>-Setup.exe, relic-native-windows-v<version>.zip
 and relic-native-macos-v<version>.zip (preview).
 
