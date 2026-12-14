@@ -17,6 +17,8 @@ namespace Relic;
 public sealed partial class MainWindow
 {
     private bool chartClosed = true, chartLinks = true;
+    private int chartCardsDrawn;     // the cards of the latest draw (the responsiveness scenario waits for them)
+    private double chartViewScale;   // and the scale it was shown at
     private Func<Task>? refreshChart;
 
     // Cards, lines and the first view come from Relic.Core OrganizationLayout, which macOS computes the same way
@@ -171,7 +173,7 @@ public sealed partial class MainWindow
                 {
                     plane.Width = viewport.ActualWidth; plane.Height = viewport.ActualHeight;
                     var empty = ChartText(T("chart.empty"), 12.5, Muted); Canvas.SetLeft(empty, 24); Canvas.SetTop(empty, 24); plane.Children.Add(empty);
-                    transform.ScaleX = transform.ScaleY = 1; transform.TranslateX = transform.TranslateY = 0; return;
+                    transform.ScaleX = transform.ScaleY = 1; transform.TranslateX = transform.TranslateY = 0; chartCardsDrawn = 0; return;
                 }
                 var graph = OrganizationLayout.For(orgs, viewport.ActualWidth, viewport.ActualHeight);
                 var elsewhere = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -338,7 +340,7 @@ public sealed partial class MainWindow
                 }
                 else if (!hasView || autoFit != null) Fit(autoFit ?? "focus");
                 else { ClampView(); ApplyView(); }
-                first = false;
+                first = false; chartCardsDrawn = positions.Count; chartViewScale = narrow ? 1 : viewScale;
             }
             finally { drawing = false; }
         }
