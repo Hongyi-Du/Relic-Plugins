@@ -225,6 +225,23 @@ def _local(value, lang):
     return value or ""
 
 
+def session_config(seat, workspace):
+    """How Relic starts a session seat's sessions (relic_template.py start, or 新会话 in the App): the client, model and
+    effort the answers chose, the seat's own folder, and for Claude Code or Codex the desktop app wherever Relic can
+    start members there (platform_support.new_member_surface), so the person finds them next to their own sessions.
+    None for a call seat: research op=run makes its one-shot calls, it has no session."""
+    if seat["mode"] != "session":
+        return None
+    from . import platform_support, runner
+    config = runner.default_config(seat["harness"])
+    if seat["harness"] in ("claude-code", "codex"):
+        config.update(surface=platform_support.new_member_surface(seat["harness"]), effort=seat["effort"],
+                      folder=str(workspace / seat["member"]) if workspace else config["folder"])
+    if "model" in config:
+        config["model"] = seat["model"]
+    return config
+
+
 def plan_seats(manifest, answers):
     """[{role, member, roles, harness, model, mode}] after merging, and the independence warnings."""
     roles = manifest.get("roles") or []
@@ -366,7 +383,7 @@ def import_template(store, path, answers, lang="zh-CN", by=HUMAN, trust_verifier
     ordered = sorted(seats, key=lambda s: not s["leader"])
     for seat in ordered:
         titles = " / ".join(_local(by_key[k].get("title"), lang) for k in seat["roles"])
-        store.add_seat(org_id, seat["member"], titles)
+        store.add_seat(org_id, seat["member"], titles, session_config(seat, workspace))
         if workspace:
             (workspace / seat["member"]).mkdir(parents=True, exist_ok=True)
     for p in manifest.get("protocols") or []:
@@ -435,12 +452,17 @@ def import_template(store, path, answers, lang="zh-CN", by=HUMAN, trust_verifier
         for vname in verifiers:
             research_verify.trust(store, org_id, pid, vname)
             trusted.append(vname)
+    org = store.get(org_id)
     return {"org_id": org_id, "name": name, "seats": [{"member": s["member"], "roles": s["roles"],
-                                                       "harness": s["harness"], "model": s["model"], "mode": s["mode"]}
+                                                       "harness": s["harness"], "model": s["model"], "mode": s["mode"],
+                                                       "surface": ((org["members"][s["member"]].get("config") or {})
+                                                                   .get("surface"))}
                                                       for s in seats],
             "project": pid, "verifiers_trusted": trusted, "warnings": warnings,
-            "next": "Start the members' sessions in the Relic App (or run call seats with research op=run); trust the "
-                    "verifiers' commands when you have read them."}
+            "next": "Start the session seats with relic_template.py start --org <id> (in the Claude or Codex desktop "
+                    "app where Relic can start them there, so the person finds them next to their own sessions; not "
+                    "as terminal sessions), and run call seats with research op=run; trust the verifiers' commands "
+                    "when you have read them."}
 
 
 def _budget_from(answers, shape):

@@ -540,7 +540,7 @@
  "member.note_app_antigravity": "The member runs in the Relic App through your local Antigravity app. Install the Relic plugin in Antigravity first (install.py --host antigravity) and keep the Antigravity app open. It takes its seat, reads through the organization, then waits for tasks.",
  "member.note_existing": "Put a session that already exists on this computer into a seat: a Claude Code session, a Codex conversation or a ChatGPT chat. It joins the organization with its own context.",
  "member.note_existing_mac": "Seat an existing Claude Code or Codex session with its own context. Sessions marked “Manual delivery” read Relic messages when you start a turn or call inbox. Only available chat connections are listed.",
- "member.note_host": "The member's session runs in Claude Code or Codex (command line or desktop app), started by Relic and woken when messages arrive. You can give it its own working folder, git worktree, permissions and environment variables.",
+ "member.note_host": "The member's session runs in Claude Code or Codex, started by Relic and woken when messages arrive. In the desktop app, it appears in Claude or Codex next to your own sessions; on the command line it runs in the background and you open it from here. You can give it its own working folder, git worktree, permissions and environment variables.",
  "member.note_host_mac": "Run the member in a supported Claude Code or Codex session, with its own workspace, model and permissions. Desktop choices appear only when automatic desktop turns are supported.",
  "member.permission": "Permission",
  "member.pick_session": "Pick a session from the list first.",

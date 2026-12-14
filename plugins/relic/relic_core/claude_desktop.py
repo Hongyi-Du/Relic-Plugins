@@ -1,9 +1,9 @@
 """Native Claude Desktop delivery and opt-in public Stop receipts.
 
 A wake-up goes into the seat's live session through that session's own inbox (inbox_route: no CLI login, no model
-call). When no process carries the seat's session at all, a live Desktop session of a member starts it first
-(relay_route). Only when neither can reach it does a fresh message router use the CLI. It never resumes the member's
-carrier.
+call). When no process carries the seat's session at all, or the app has not started the process it holds for it (a
+spare), a live Desktop session of a member starts it first (relay_route). Only when neither can reach it does a fresh
+message router use the CLI. It never resumes the member's carrier.
 The router's local hooks gate the exact target/payload and reserve one send before
 it can happen; stream-json tool records, never helper prose, establish delivery.
 """
@@ -450,6 +450,13 @@ def live_session(carrier, expected, records=None):
     return None
 
 
+def not_started(record):
+    """A Desktop session's process that the app started as a spare and has not run a turn in yet (registry "spare",
+    cleared at its first turn): it queues what reaches its inbox and starts no turn until the app drives one. Seen
+    2026-12-14 on a session the app had just taken over from the CLI, and on one the person opened without writing."""
+    return record.get("spare") is True and record.get("entrypoint") == "claude-desktop"
+
+
 def peer_token(record):
     """The session's inbox key (32 hex characters), or None when it published none."""
     folder = sessions_dir()
@@ -520,6 +527,11 @@ def inbox_route(request, config, folder, writer=None):
         absent = TransportError("unavailable", "no live Claude Code session carries %s" % request.get("expected"))
         absent.absent = True  # no process to write to: a live Desktop session can start one (relay_route)
         raise absent
+    if not_started(record):
+        idle = TransportError("unavailable", "the Claude desktop app has not started %s yet (its process waits as a "
+                                             "spare); nothing was sent" % request.get("expected"))
+        idle.absent = True  # its inbox would only queue the message: the app starts it first (relay_route)
+        raise idle
     if record.get("status") == "busy":
         busy = TransportError("unavailable", "%s %s (a turn is running); nothing was sent" % (
             request.get("expected"), gui_receipt.DESKTOP_BUSY))
@@ -559,7 +571,7 @@ START_TEXT = ("[Relic auto-wake] Relic is starting this session to deliver a wak
 def relay_text(request):
     """What the live Desktop session is asked to do: start the seat's session, found by its exact title."""
     return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session titled exactly \"%s\", "
-            "but that session is not running, so Relic cannot reach it, and only a Desktop session can start it. "
+            "but the app has not started that session, so Relic cannot reach it, and only a Desktop session can start it. "
             "Start it for Relic: find the one session with exactly that title with "
             "mcp__ccd_session_mgmt__list_sessions (limit 200), then send it the message between the lines below with "
             "mcp__ccd_session_mgmt__send_message (its sessionId from that list; or, without that tool, SendMessage "
@@ -580,7 +592,7 @@ def relay_session(store, request, records):
     for record in records:
         sid = record.get("sessionId")
         if (record.get("entrypoint") != "claude-desktop" or not sid or sid == request.get("carrier") or
-                record.get("name") == request.get("expected")):
+                record.get("name") == request.get("expected") or not_started(record)):
             continue
         seats = store.seats_of(sid)
         if not seats or peer_token(record) is None:  # without an inbox key it can never be asked
@@ -616,7 +628,7 @@ def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, c
     deadline, idle_since, record = clock() + RELAY_WAIT, None, None
     while True:
         record = live_session(request.get("carrier"), request.get("expected"))
-        if record is None or record.get("status") == "busy":
+        if record is None or record.get("status") == "busy" or not_started(record):
             idle_since = None
         elif idle_since is None:
             idle_since = clock()
