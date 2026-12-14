@@ -39,7 +39,6 @@ def capabilities(probe=False):
         claude = claude_desktop.transport_capability(probe=probe)
         result.update(codex_desktop_wake=bool(codex["available"]), chatgpt_delivery=bool(codex["available"]),
                       claude_desktop_wake=bool(claude["available"]), desktop_transport=codex, claude_desktop=claude)
-    result["new_member_surface"] = {harness: new_member_surface(harness, result) for harness in DESKTOP_SCHEMES}
     return result
 
 
@@ -55,11 +54,27 @@ def gui_bootstrap(harness):
     return os.name == "nt" and harness in DESKTOP_SCHEMES
 
 
+_INSTALLED = {}  # harness -> (monotonic time, answer): add member asks often, an installation changes rarely
+INSTALLED_TTL = 30.0
+
+
 def desktop_app_installed(harness):
     """Whether the harness's desktop app is installed: its URL scheme is registered (Windows), or for Codex its Store
-    package is there (runner.open_session starts Codex.exe when the scheme is not registered, openai/codex#14686)."""
+    package is there (runner.open_session starts Codex.exe when the scheme is not registered, openai/codex#14686).
+    Read at most every INSTALLED_TTL seconds; never on a hot path (capabilities and can_auto_deliver do not ask)."""
     if not gui_bootstrap(harness):
         return False
+    import time
+    now = time.monotonic()
+    seen = _INSTALLED.get(harness)
+    if seen and now - seen[0] < INSTALLED_TTL:
+        return seen[1]
+    answer = _desktop_app_installed(harness)
+    _INSTALLED[harness] = (now, answer)
+    return answer
+
+
+def _desktop_app_installed(harness):
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, DESKTOP_SCHEMES[harness]) as key:
@@ -80,6 +95,12 @@ def new_member_surface(harness, capability=None):
     capability = capability or {"codex_desktop_wake": os.name == "nt", "claude_desktop_wake": sys.platform != "darwin"}
     wake = capability.get({"codex": "codex_desktop_wake", "claude-code": "claude_desktop_wake"}.get(harness, ""))
     return "gui" if wake and desktop_app_installed(harness) else "cli"
+
+
+def new_member_surfaces(capability=None):
+    """new_member_surface for each harness that has a desktop app ({"claude-code": ..., "codex": ...}): /api/platform
+    hands it to the add-member dialog."""
+    return {harness: new_member_surface(harness, capability) for harness in DESKTOP_SCHEMES}
 
 
 def configure_capabilities(options):
