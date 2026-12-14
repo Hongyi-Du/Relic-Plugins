@@ -74,6 +74,65 @@ class Gate(unittest.TestCase):
         self.assertEqual((out["ok"], out["reason"]), (False, "extra_billing"))
 
 
+class KeptReset(unittest.TestCase):
+    """A budget that names no reset ({} included) is made for the week it first runs in."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.saved = dict(os.environ)
+        os.environ["RELIC_HOME"] = str(Path(self.tmp.name) / "relic")
+        self.store = Store()
+        self.oid = self.store.create(LEAD, "Lab", "prove it", "lead")["id"]
+        api.call(self.store, "research", {"op": "project", "actor": LEAD, "budget": {}})
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.saved)
+        self.tmp.cleanup()
+
+    def rule(self, account="codex"):
+        from relic_core import research
+        proj = research.get_project(self.store, self.oid, "main")
+        return budget.rule_for(proj, account), proj
+
+    def keep(self, rule, week, account="codex"):
+        return budget.pin_reset(self.store, self.oid, "main", account, rule, week, now_ts=NOW)
+
+    def test_the_first_fresh_reading_gives_the_reset_and_the_next_week_stops_the_calls(self):
+        rule, _ = self.rule()
+        self.assertIsNone(rule.get("reset"))
+        self.assertEqual(self.keep(rule, reading(30))["reset"], iso(RESET))
+        kept, proj = self.rule()
+        self.assertEqual((kept["reset"], proj["budget"]["accounts"]["codex"]["reset_from"]), (iso(RESET), "reading"))
+        self.assertFalse(kept["require_reading"])  # still no limit of its own
+        self.assertTrue(budget.gate(kept, reading(30), None, NOW)["ok"])
+        self.assertEqual(budget.gate(kept, reading(2, resets=RESET + 7 * 86400), None, NOW)["reason"], "reset_boundary")
+        self.assertEqual(budget.gate(kept, reading(30), None, RESET + 10)["reason"], "reset_boundary")
+        later = self.keep(kept, reading(2, resets=RESET + 7 * 86400))  # a later week never moves the kept reset
+        self.assertEqual(later["reset"], iso(RESET))
+
+    def test_nothing_is_kept_without_a_fresh_reading_of_this_week_or_when_the_person_set_it(self):
+        rule, _ = self.rule()
+        for week in (None, reading(30, at=NOW - 7 * 3600), reading(30, resets=NOW - 60), reading(30, resets=None)):
+            self.assertIsNone(self.keep(rule, week).get("reset"))
+        self.assertIsNone(self.keep(dict(rule, stop_at_reset=False), reading(30)).get("reset"))
+        named = dict(rule, reset=iso(RESET + 3600))
+        self.assertEqual(self.keep(named, reading(30))["reset"], iso(RESET + 3600))
+        self.assertNotIn("accounts", self.rule()[1]["budget"])  # the project's budget is unchanged
+
+    def test_each_account_keeps_its_own_week_and_the_rest_of_its_rule(self):
+        api.call(self.store, "research", {"op": "project", "actor": LEAD,
+                                          "budget": {"accounts": {"claude": {"ceiling": 80, "reader": "oauth"}}}})
+        rule, _ = self.rule("claude")
+        self.keep(rule, reading(30, resets=RESET + 600), account="claude")
+        self.keep(self.rule()[0], reading(30))
+        _, proj = self.rule()
+        accounts = proj["budget"]["accounts"]
+        self.assertEqual(accounts["claude"], {"ceiling": 80, "reader": "oauth", "reset": iso(RESET + 600),
+                                              "reset_from": "reading"})
+        self.assertEqual(accounts["codex"]["reset"], iso(RESET))
+
+
 class Readers(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

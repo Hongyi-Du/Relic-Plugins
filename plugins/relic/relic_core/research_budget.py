@@ -10,7 +10,9 @@ own session files), from Claude's usage endpoint only when the person allows Rel
 A project's budget (research op=project budget=...) holds, per account:
   ceiling          the weekly use, in percent, at which calls stop (or baseline + allow: what this project may add)
   reset            the weekly reset the budget was made for; with stop_at_reset (the default) no call starts once the
-                   window rolls over, so a campaign never runs into the next week on its own (nor spends a reset card)
+                   window rolls over, so a campaign never runs into the next week on its own (nor spends a reset card).
+                   Left out, it is the reset of the week the account is first read in for the project (pin_reset): a
+                   budget of {} stops at the weekly reset too, wherever Relic can read the account
   five_hour_floor  the five-hour allowance, in percent, kept free (calls wait for the five-hour reset below it)
   max_concurrent   calls on the account at once (default 1)
   require_reading  without a fresh reading no call starts (default: true when a ceiling is set: a limit Relic cannot
@@ -204,6 +206,34 @@ def refresh(store, account, rule, now_ts=None):
         except Exception as error:  # a reader that fails leaves the reading stale; the gate says so
             record_failure(store, account, reader, error)
     return latest(store, account, "week"), latest(store, account, "5h")
+
+
+def pin_reset(store, org_id, project, account, rule, week, now_ts=None, by=HUMAN):
+    """A budget that names no reset is made for the week it first runs in: the reset of the first fresh reading of the
+    account is kept in the project's budget, so stop_at_reset holds without the person looking the date up (a budget of
+    {} included). An account Relic cannot read gets no reset this way. Returns the rule with the reset filled in."""
+    now_ts = time.time() if now_ts is None else now_ts
+    if rule.get("reset") or not rule.get("stop_at_reset") or not week or not week.get("resets_at"):
+        return rule
+    if now_ts - float(week["at"]) > float(rule.get("max_age") or MAX_AGE) or float(week["resets_at"]) <= now_ts:
+        return rule  # a stale reading, or one of a window that has ended: not the week this budget runs in
+    stamp = iso(float(week["resets_at"]))
+    with connect(store) as db:
+        db.execute("BEGIN IMMEDIATE")
+        body = research.project_body(db, org_id, project)
+        if body is None:
+            return rule
+        budget = body.get("budget") if isinstance(body.get("budget"), dict) else {}
+        accounts = budget.get("accounts") if isinstance(budget.get("accounts"), dict) else {}
+        entry = dict(accounts.get(account) or {})
+        if entry.get("reset"):  # another runner kept one first
+            return dict(rule, reset=entry["reset"])
+        entry.update(reset=stamp, reset_from="reading")
+        accounts[account] = entry
+        body["budget"] = dict(budget, accounts=accounts)
+        research.save_project(db, org_id, project, body)
+        store._event(db, org_id, by, "research.reset_kept", {"project": project, "account": account, "reset": stamp})
+    return dict(rule, reset=stamp)
 
 
 _FAILURES = {}

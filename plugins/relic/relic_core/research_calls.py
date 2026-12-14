@@ -852,6 +852,8 @@ def run(store, org_id, project, member, mode="continuous", max_calls=None, sleep
                 break
             rule = research_budget.rule_for(proj, seat["account"])
             week, five = research_budget.refresh(store, seat["account"], rule)
+            # no reset named: this budget is for the week now running, so the calls stop when it rolls over
+            rule = research_budget.pin_reset(store, org_id, project, seat["account"], rule, week, by=member)
             verdict = research_budget.gate(rule, week, five, time.time(), running_on(store, seat["account"]))
             if not verdict["ok"]:
                 if verdict["wait_until"] and mode == "continuous" and sleep is not None:

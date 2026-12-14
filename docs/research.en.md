@@ -57,7 +57,8 @@ others import.
 - **Budget**: the gate takes the tighter of the account's real allowance (from agy, Codex's own files, Claude's usage
   endpoint with the person's consent, or a reading by hand) and the person's limit. Calls stop:
   - at the ceiling;
-  - at the weekly reset;
+  - at the weekly reset (a budget that names none, `{}` included, keeps the reset of the project's first
+    reading that week);
   - without a fresh reading when a limit is set;
   - while extra billing is on.
 
@@ -69,7 +70,14 @@ others import.
 - **Templates** (`scripts/relic_template.py`):
   - list, answers, preview (writes, runs and spends nothing);
   - import (a new organization, no session, call or command);
-  - trust (shows the command first), export (an allow-list), copy, report.
+  - trust (shows the command first; `--yes` once you have read it), export (an allow-list), copy, report;
+  - research: the research tool in a terminal, as the person or as a member (`--as`), with `--wait` for a check's
+    verdict; a result submitted there records that it came from the command line;
+  - replay: a case file's steps by the members it names, compared with what the case expects (for example
+    `replay goldbach-campaign/offline`).
+
+  An agent session that has just installed Relic has no Relic tools until it restarts; research and replay let it
+  submit, verify and review from the command line.
 
   Export leaves out accounts, credentials, sessions and ids, results, readings, strong rules and approvals. Local
   paths become blanks, and a package holding a local path, a credential, a session id or an organization id is
