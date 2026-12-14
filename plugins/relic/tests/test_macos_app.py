@@ -91,8 +91,10 @@ class NativeOpen(unittest.TestCase):
                 mock.patch.object(codex_trust, "status", return_value=hooks):
             request = Request("/api/platform")
             request.do_GET()
-            # the capabilities as they are, and whether Codex skips Relic's hooks (the window's warning bar)
-            self.assertEqual(request.response, (200, dict(caps, codex_hooks=hooks)))
+            # the capabilities as they are, whether Codex skips Relic's hooks (the window's warning bar), and where a
+            # new member runs unless the person picks otherwise (no desktop wake here: the command line)
+            self.assertEqual(request.response, (200, dict(caps, codex_hooks=hooks, new_member_surface={
+                "claude-code": "cli", "codex": "cli"})))
             capabilities.assert_called_once_with()
             request = Request("/api/platform", host="other.example:39321")
             request.do_GET()
