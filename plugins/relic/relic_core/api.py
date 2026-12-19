@@ -185,7 +185,8 @@ TOOLS = [
          "examples and say what you checked. "
          "op=use {protocol_id, outcome: followed|deviated|inapplicable, note} reports actual use. op=list; with "
          "protocol_id (P3, or <org id>/P3 from above), that protocol in full: its rules' code and examples, its note "
-         "for the person, votes.",
+         "for the person, votes. Where the person has locked the protocols, propose and vote are refused (use and list "
+         "still work).",
          {"op": {"enum": ["propose", "vote", "use", "list"]}, "title": S, "rationale": S,
           "strength": {"enum": ["weak", "strong"]}, "guidance": S, "trigger": S, "scope": S, "evidence": SL,
           "episode_id": S, "rules": {"type": "array", "items": RULE},

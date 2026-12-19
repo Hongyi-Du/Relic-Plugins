@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Protocol lock.** You can lock an organization's protocols, for example while an evaluation runs, with
+  `scripts/relic_protocol_lock.py lock --org <id or name> [--inherit] [--reason ...]` or the App server's
+  `POST /api/org/<id>/protocol_lock`.
+  - While locked, members neither propose (new protocols, revisions, retirements) nor vote, and no organization
+    above issues protocols into it. Protocols in effect keep binding, and members still record their use.
+  - The lock covers the organization's subgroups; with `--inherit` it also covers every organization below.
+  - Members read the lock and your reason in their context, and reflections stop asking them for a protocol.
+  - You can still issue and retire protocols yourself.
+  - **锁定协议**：可以锁定一个组织的协议，比如评测期间。用 `scripts/relic_protocol_lock.py lock --org <组织>
+    [--inherit] [--reason ...]`，或者 App 服务的 `POST /api/org/<id>/protocol_lock`。
+    - 锁定期间成员不能提协议（新协议、修订、废止都算），也不能投票，上级也不能往这里下发协议。已经生效的协议照常约束，成员也照常记录使用。
+    - 锁定同时管住这个组织的子组；加 `--inherit` 时，下面各层组织也一起锁住。
+    - 成员在上下文里能看到锁定和原因，反思时也不再催他们提协议。
+    - 你本人照样可以下发和撤销协议。
 - The installer's last lines name the current Codex too: when Codex has not approved Relic's hooks, it says to
   open the Relic plugin under Plugins in the Codex app and choose Trust all (or trust them in Settings, Hooks), and
   to run `/hooks` in the Codex CLI. It said `/hooks` alone, which the Codex app's chat box no longer takes.

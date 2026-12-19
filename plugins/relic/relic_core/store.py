@@ -2360,6 +2360,9 @@ class Store:
         if op != "propose":
             raise OrgError("In an organization below yours you issue protocols (propose: they take effect there "
                            "directly) and list them; votes and use belong to its members.")
+        lock = self.protocol_lock(target)
+        if lock:
+            raise OrgError(self.lock_text(lock))
         strength = a.get("strength", "weak")
         if strength not in ("weak", "strong"):
             raise OrgError("strength: weak (guidance) or strong (executable rules).")
@@ -3528,13 +3531,17 @@ class Store:
                     for who, r in other["reflections"].items():
                         if who != member:
                             others.append({"episode": other["id"], "by": who, "body": r["body"][:400]})
+                hint = ("If the friction you described also appears in others' reflections or recurred in your own work, "
+                        "propose a protocol so the lesson becomes organization-owned instead of staying in one carrier. "
+                        "Decide its strength first: if a rule (deny, require_before or require_review on a tool call) "
+                        "can carry the lesson and it should hold even when a member forgets, propose it strong from "
+                        "this episode; if it needs judgment, propose it weak. State the choice and why in the rationale.")
+                if self.protocol_lock(org):
+                    hint = ("The person has locked this organization's protocols, so no protocol can be proposed now: "
+                            "keep the lesson in your reflection or in a document (work op=doc_write) where the next "
+                            "carrier finds it.")
                 return {"recorded": True, "friction_in_this_episode": ep.get("friction", [])[-6:],
-                        "recent_reflections_by_others": others[-6:],
-                        "hint": "If the friction you described also appears in others' reflections or recurred in your own work, "
-                                "propose a protocol so the lesson becomes organization-owned instead of staying in one carrier. "
-                                "Decide its strength first: if a rule (deny, require_before or require_review on a tool call) "
-                                "can carry the lesson and it should hold even when a member forgets, propose it strong from "
-                                "this episode; if it needs judgment, propose it weak. State the choice and why in the rationale."}
+                        "recent_reflections_by_others": others[-6:], "hint": hint}
             raise OrgError("Unknown episode op " + str(op))
 
     def reflection_due(self, org, member):
@@ -3582,6 +3589,10 @@ class Store:
         org, member = self.require(actor)
         if op == "list":
             return self._protocol_detail(org, a["protocol_id"]) if a.get("protocol_id") else self._protocol_list(org)
+        if op in ("propose", "vote"):
+            lock = self.protocol_lock(org)
+            if lock:
+                raise OrgError(self.lock_text(lock))
         rules, summary = [], None
         if op == "propose" and a.get("strength", "weak") == "strong" and not a.get("retire_target"):
             # before the write transaction: a check rule's examples run as programs, which takes a moment
@@ -3968,6 +3979,55 @@ class Store:
         """The person read a copy ("got it")."""
         with self.db() as db:
             return db.execute("UPDATE cc SET read_at=? WHERE id=? AND read_at IS NULL", (now(), int(cid))).rowcount
+
+    # The person's protocol lock (2026-12-18, the person: 「给那个 Relic 的插件增加一个锁定 Protocol 的功能，就不让他们自己
+    # 再去造新的 Protocol 了」). While an organization's protocols are locked, its members neither propose (new protocols,
+    # revisions, retirements) nor vote, and no organization above issues protocols into it. The protocols in effect keep
+    # binding and their use is recorded as before. Only the person locks and unlocks (the Relic App's
+    # /api/org/<id>/protocol_lock, scripts/relic_protocol_lock.py), and the person can still retire and issue protocols
+    # there. A lock covers the organization's subgroups too (members make those themselves, so a subgroup is no way
+    # around it); set with inherit, it covers every organization below.
+    def protocol_lock(self, org):
+        """The lock in effect in org, or None: its own, else the nearest lock above it that reaches it (set with
+        inherit, or org is a subgroup of the locked organization, at any depth of subgroups). A dict with by, at,
+        reason, inherit and the locked organization's id and name (org, org_name)."""
+        own = org.get("protocol_lock")
+        if own:
+            return dict(own, org=org["id"], org_name=org["name"])
+        through_subgroups = kind_of(org) == "subgroup"
+        for above in self.ancestors(org):
+            lock = above.get("protocol_lock")
+            if lock and (lock.get("inherit") or through_subgroups):
+                return dict(lock, org=above["id"], org_name=above["name"])
+            through_subgroups = through_subgroups and kind_of(above) == "subgroup"
+        return None
+
+    @staticmethod
+    def lock_text(lock):
+        """What a member reads where a protocol lock is in effect (refusals, its context and status)."""
+        return ("The person has locked the protocols of %s and %s (since %s UTC%s): no protocol can be proposed, "
+                "revised, retired or voted on there until the person unlocks them. The protocols in effect keep "
+                "binding: record their use as before, and keep lessons in reflections or documents." % (
+                    lock.get("org_name") or lock.get("org"),
+                    "every organization below it" if lock.get("inherit") else "its subgroups",
+                    str(lock.get("at") or "")[:16].replace("T", " "),
+                    "; the person's reason: %s" % lock["reason"] if lock.get("reason") else ""))
+
+    def lock_protocols_by_person(self, org_id, locked=True, reason="", inherit=False):
+        """The person locks (locked=True) or unlocks an organization's protocols. Locking again replaces the reason
+        and inherit. Returns {org_id, name, own: this organization's own lock or None, in_effect: the lock in effect
+        here, its own or one from above}."""
+        with self.change(org_id) as (org, db):
+            if locked:
+                org["protocol_lock"] = {"by": HUMAN, "at": now(), "reason": str(reason or "").strip()[:500],
+                                        "inherit": bool(inherit)}
+                self._event(db, org_id, HUMAN, "protocol.locked", {"inherit": bool(inherit),
+                                                                  "reason": org["protocol_lock"]["reason"]})
+            elif org.pop("protocol_lock", None) is not None:
+                self._event(db, org_id, HUMAN, "protocol.unlocked", {})
+            own = org.get("protocol_lock")
+        org = self.get(org_id)
+        return {"org_id": org_id, "name": org["name"], "own": own, "in_effect": self.protocol_lock(org)}
 
     def retire_by_person(self, org_id, protocol_id):
         """The person retires a protocol (from the Relic App): it stops binding at once, and so does its inherited copy

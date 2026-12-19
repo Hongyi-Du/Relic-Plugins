@@ -228,6 +228,9 @@ def render(store, org, member, unread_count=None, full=True):
     for above, p, level, by, how in lineage["replaced"]:
         lines.append("- %s/%s '%s' of %s is %s by %s %s and does not bind here." % (
             above["id"], p["id"], p["title"], above["name"], how, level["name"], by))
+    lock = store.protocol_lock(org)
+    if lock:
+        lines.append(store.lock_text(lock))
     if any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
         lines.append(WAY_PAST)
     lines += pause_lines(store, org, member)
@@ -241,14 +244,17 @@ def render(store, org, member, unread_count=None, full=True):
     for ref, title, kinds, latest in store.check_trouble(org):
         if time.time() - latest < RECENT_TROUBLE:
             lines.append("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
-                         "blocked as its on_error says. Propose a revision (supersedes) that fixes it." % (
+                         "blocked as its on_error says. %s" % (
                              ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
-                             time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest))))
+                             time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest)),
+                             "Protocols are locked: tell the person." if lock else
+                             "Propose a revision (supersedes) that fixes it."))
     gone = store.retired_by_person(org)
     if gone:
         lines.append("Retired by the person (they no longer bind anyone here; do not propose them again as they were): "
                      + "; ".join("%s '%s' (%s)" % (ref, title, when[:10]) for ref, title, when in gone))
-    pending = [p for p in org["protocols"].values() if p["status"] == "proposed" and member not in p["votes"]]
+    pending = [p for p in org["protocols"].values() if p["status"] == "proposed" and member not in p["votes"]
+               and not lock]   # a lock holds proposals as they are: nobody votes on them until it is lifted
     for p in pending:
         lines.append("Proposal awaiting your vote: %s '%s' by %s (%s)." % (p["id"], p["title"], p["author"], p["strength"])
                      + (" It runs a check program: read its code and examples with protocol op=list protocol_id=%s "

@@ -501,6 +501,14 @@ class App:
         self._changed_all()
         return p
 
+    def lock_protocols(self, org_id, a):
+        """The person locks or unlocks an organization's protocols ({on, reason?, inherit?}): while locked, its members
+        neither propose nor vote (Store.lock_protocols_by_person)."""
+        result = self.store.lock_protocols_by_person(org_id, bool(a.get("on", True)), a.get("reason", ""),
+                                                     bool(a.get("inherit")))
+        self._changed_all()
+        return result
+
     def _changed_all(self):
         self.bus.publish({"type": "orgs"})
         for org in self.store.list_orgs():
@@ -1009,6 +1017,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(app.close_group(org_id, a))
                 if action == "protocols":  # the person issues a protocol: in effect at once, with no vote
                     return self._json(app.issue_protocol(org_id, a))
+                if action == "protocol_lock":  # the person locks or unlocks the organization's protocols
+                    return self._json(app.lock_protocols(org_id, a))
                 if action == "secretary":
                     hub.make_secretary(org_id, a["member"])
                     return self._json({"ok": True})
