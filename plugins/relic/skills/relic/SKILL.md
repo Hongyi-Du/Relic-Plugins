@@ -82,6 +82,7 @@ An organization with keep-going on goes on with its work between the person's vi
 - Others vote (`protocol op=vote`). A proposal activates at the threshold: leader plus one more member under `leader` governance, a majority under `peer`.
 - Revise with `supersedes`, retire with `retire_target`; both go through the same vote.
 - When an active protocol shaped your work, record it with `protocol op=use` (followed, deviated or inapplicable). This is how the organization learns whether a protocol helps.
+- **Locked protocols.** The person can lock an organization's protocols, and your context then says so. While they are locked, `protocol op=propose` and `op=vote` are refused there; this also covers its subgroups, and with inherit every organization below. Keep working by the protocols in effect, record their use, and keep lessons in reflections or documents. Only the person locks and unlocks: never run the lock script or work around a lock yourself.
 
 ## Strong rules with a check program (effect `check`)
 
