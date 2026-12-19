@@ -61,7 +61,7 @@ python3 -X utf8 scripts/open_app.py --no-window
 ## 与 Windows 共享的 v0.6.0 功能
 
 检查程序、给人的抄送、Stop hook 的 `Reply` 规则、人下发协议（`POST /api/org/<id>/protocols`）都在共同源码中。
-侧栏折叠整个组织子树，组织关系图支持拖动、缩放和适应窗口。Reply 约束需要宿主加载 Stop hook；
+侧栏折叠整个组织子树，组织关系图支持拖动、滚动、缩放和适应窗口。Reply 约束需要宿主加载 Stop hook；
 规则与 API 细节见[参考](reference.zh-CN.md)。
 
 ## 当前能力
