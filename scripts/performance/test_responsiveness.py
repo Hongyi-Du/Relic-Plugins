@@ -560,6 +560,20 @@ class WatchdogPolicy(unittest.TestCase):
         self.assertEqual(sum(row["kind"] == "private" for row in plan), 26)
         self.assertEqual(sum(row["kind"] == "scroll-history" for row in plan), 1)
         self.assertEqual({row["name"] for row in plan if row["kind"] == "menu"}, {"file", "edit", "view", "help"})
+        self.assertEqual([row.get("orgs") for row in plan if row.get("name") == "chart"], [13])
+
+    def test_the_chart_has_to_draw_a_card_for_every_organization(self):
+        manifest = {"seconds": 180, "seed": 1729, "plan": [{"id": "chart", "kind": "dialog", "name": "chart", "orgs": 13}]}
+
+        def errors(cards):
+            receipt = {"actions": [{"id": "chart", "passed": True, "chart_cards": cards},
+                                   {"id": "monkey-0", "pointer_target": "sidebar", "click_events": 1},
+                                   {"id": "monkey-1", "pointer_target": "files", "click_events": 1}],
+                       "random_seconds": 180, "random_actions": 2, "seed": 1729}
+            return driver.coverage_errors(receipt, manifest)
+
+        self.assertEqual(errors(13), [])
+        self.assertTrue(any("did not draw its cards" in error for error in errors(12)))
 
 
 if __name__ == "__main__":
