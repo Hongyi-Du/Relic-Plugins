@@ -37,7 +37,8 @@ def tool(name, description, props, required=()):
 
 
 RULE = {"type": "object", "description": (
-    "effect: deny | require_review | require_before | check. tools: tool-name globs such as Bash, Edit, Write. "
+    "effect: deny | require_review | require_before | check. tools: tool-name globs such as Bash, Edit, Write "
+    "(never Relic's own tools: Relic does not gate them, so such a rule is refused). "
     "Optional: input_contains [substrings of the tool input], path_glob (file path pattern), members/roles it applies to, "
     "except_members/except_roles (e.g. the owner), before {tools, input_contains} for require_before, reason. "
     "check runs a judgment program of yours on the calls the rule covers, for what the other effects cannot express: "
@@ -177,7 +178,8 @@ TOOLS = [
          "calls by the hook. A strong protocol with a check rule (a judgment program of yours) also needs "
          "summary_for_person; it takes effect by the organization's vote alone and is then copied to the person, who "
          "can retire it at once. Revise with supersedes, retire with retire_target. A proposal becomes active when the "
-         "organization's approval threshold is reached. A protocol binds its own organization only, unless inherit is "
+         "organization's approval threshold is reached; one version of a protocol is in effect, so once one revision "
+         "or retirement of it passes, the other proposals naming it close. A protocol binds its own organization only, unless inherit is "
          "true: then the organizations below inherit it, like a class, and each can override one (supersedes="
          "<org id>/<P#>) or stop it for itself and those below (retire_target=<org id>/<P#>) by its own vote; one "
          "issued from above stays as issued. Say in trigger when it applies (e.g. when reporting to the person). "
