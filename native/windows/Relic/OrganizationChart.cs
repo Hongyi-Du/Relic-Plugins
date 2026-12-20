@@ -17,19 +17,14 @@ namespace Relic;
 public sealed partial class MainWindow
 {
     private bool chartClosed = true, chartLinks = true;
+    private int chartCardsDrawn;     // the cards of the latest draw (the responsiveness scenario waits for them)
+    private double chartViewScale;   // and the scale it was shown at
     private Func<Task>? refreshChart;
 
-    // These are the production chart's layout constants (OC / OCZ in app.js).
-    // The plane, including its native controls and paths, is transformed as one
-    // surface. ScrollViewer zoom offsets cannot express the reference's centered
-    // view when the content is smaller than the viewport.
-    private const double ChartWidth = 236, ChartHeight = 80, ChartGapX = 22, ChartGapY = 46, ChartPad = 24, ChartBulge = 40;
-    private sealed class ChartNode(JsonNode organization, int depth)
-    {
-        public JsonNode Organization { get; } = organization;
-        public int Depth { get; } = depth;
-        public List<ChartNode> Children { get; } = [];
-    }
+    // Cards, lines and the first view come from Relic.Core OrganizationLayout, which macOS computes the same way
+    // (scripts/orgchart_layout.py is the reference). The plane, including its native controls and paths, is transformed
+    // as one surface: ScrollViewer zoom offsets cannot express a centered view when the content is smaller than the viewport.
+    private const double ChartWidth = OrganizationLayout.CardWidth, ChartHeight = OrganizationLayout.CardHeight, ChartPad = OrganizationLayout.Pad, ChartBulge = OrganizationLayout.Bulge;
 
     private TextBlock ChartText(string value, double size, SolidColorBrush? foreground = null, ushort weight = 400)
     {
@@ -40,6 +35,7 @@ public sealed partial class MainWindow
 
     private async Task ShowChart(string focus = "")
     {
+        chartCardsDrawn = 0; // counted again by this chart's first draw, which can come before its dialog reports Opened
         JsonNode data;
         try { data = await api!.Get("/api/orgchart"); }
         catch (Exception ex) { Note(T("chart.load_failed", ("error", ex.Message))); return; }
@@ -99,9 +95,9 @@ public sealed partial class MainWindow
             if (narrow || positions.Count == 0 || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return;
             var want = target == "focus" && focusBounds != null ? "focus" : "all";
             var bounds = want == "focus" ? focusBounds!.Value : allBounds;
-            viewScale = Math.Max(.15, Math.Min(1, Math.Min((viewport.ActualWidth - 56) / bounds.Width, (viewport.ActualHeight - 56) / bounds.Height)));
-            viewX = (viewport.ActualWidth - bounds.Width * viewScale) / 2 - bounds.X * viewScale;
-            viewY = Math.Max(28, (viewport.ActualHeight - bounds.Height * viewScale) / 2) - bounds.Y * viewScale;
+            // All of it when it fits at a readable scale; otherwise its full width from the top, continuing below.
+            var view = OrganizationLayout.FirstView((bounds.X, bounds.Y, bounds.Width, bounds.Height), viewport.ActualWidth, viewport.ActualHeight);
+            viewScale = view.Scale; viewX = view.X; viewY = view.Y;
             autoFit = want; hasView = true; ApplyView();
         }
         void Zoom(double factor, double? px = null, double? py = null)
@@ -178,20 +174,9 @@ public sealed partial class MainWindow
                 {
                     plane.Width = viewport.ActualWidth; plane.Height = viewport.ActualHeight;
                     var empty = ChartText(T("chart.empty"), 12.5, Muted); Canvas.SetLeft(empty, 24); Canvas.SetTop(empty, 24); plane.Children.Add(empty);
-                    transform.ScaleX = transform.ScaleY = 1; transform.TranslateX = transform.TranslateY = 0; return;
+                    transform.ScaleX = transform.ScaleY = 1; transform.TranslateX = transform.TranslateY = 0; chartCardsDrawn = 0; return;
                 }
-                static int Rank(JsonNode item) => (item.Flag("cabinet") ? 0 : 4) + (item.Text("kind") == "subgroup" ? 2 : 0) + (item.Text("status") == "active" ? 0 : 1);
-                var children = orgs.GroupBy(item => item.Text("parent") != item.Text("id") && byId.ContainsKey(item.Text("parent")) ? item.Text("parent") : "")
-                    .ToDictionary(group => group.Key, group => group.OrderBy(Rank).ToArray(), StringComparer.Ordinal);
-                var order = new List<ChartNode>(); var roots = new List<ChartNode>(); var seen = new HashSet<string>(StringComparer.Ordinal);
-                ChartNode? Walk(JsonNode item, int depth)
-                {
-                    if (!seen.Add(item.Text("id"))) return null;
-                    var result = new ChartNode(item, depth); order.Add(result);
-                    foreach (var child in children.GetValueOrDefault(item.Text("id"), [])) if (Walk(child, depth + 1) is { } next) result.Children.Add(next);
-                    return result;
-                }
-                foreach (var item in children.GetValueOrDefault("", []).Concat(orgs)) if (Walk(item, 0) is { } node) roots.Add(node);
+                var graph = OrganizationLayout.For(orgs, viewport.ActualWidth, viewport.ActualHeight);
                 var elsewhere = new Dictionary<string, List<string>>(StringComparer.Ordinal);
                 var pairs = new Dictionary<(string A, string B), List<string>>();
                 foreach (var shared in data.Rows("shared"))
@@ -212,50 +197,46 @@ public sealed partial class MainWindow
                 }
                 if (narrow)
                 {
-                    for (var i = 0; i < order.Count; i++) { var node = order[i]; var x = ChartPad + node.Depth * 20; positions[node.Organization.Text("id")] = new Rect(x, ChartPad + i * (ChartHeight + 12), Math.Max(170, viewport.ActualWidth - x - ChartPad - ChartBulge), ChartHeight); }
-                    plane.Width = positions.Values.Max(point => point.Right) + ChartBulge + ChartPad; plane.Height = ChartPad * 2 + order.Count * (ChartHeight + 12) - 12;
+                    for (var i = 0; i < graph.Cards.Count; i++) { var card = graph.Cards[i]; var x = ChartPad + card.Depth * 20; positions[card.Id] = new Rect(x, ChartPad + i * (ChartHeight + 12), Math.Max(170, viewport.ActualWidth - x - ChartPad - ChartBulge), ChartHeight); }
+                    plane.Width = positions.Values.Max(point => point.Right) + ChartBulge + ChartPad; plane.Height = ChartPad * 2 + graph.Cards.Count * (ChartHeight + 12) - 12;
                 }
                 else
                 {
-                    double slot = 0;
-                    void Place(ChartNode node)
-                    {
-                        double x;
-                        if (node.Children.Count == 0) { x = slot * (ChartWidth + ChartGapX); slot++; }
-                        else { foreach (var child in node.Children) Place(child); x = (positions[node.Children[0].Organization.Text("id")].X + positions[node.Children[^1].Organization.Text("id")].X) / 2; }
-                        positions[node.Organization.Text("id")] = new Rect(x, node.Depth * (ChartHeight + ChartGapY), ChartWidth, ChartHeight);
-                    }
-                    for (var i = 0; i < roots.Count; i++) { if (i > 0) slot += .4; Place(roots[i]); }
-                    foreach (var id in positions.Keys.ToArray()) { var point = positions[id]; positions[id] = new Rect(point.X + ChartPad, point.Y + ChartPad, point.Width, point.Height); }
-                    plane.Width = ChartPad * 2 + slot * (ChartWidth + ChartGapX) - ChartGapX + ChartBulge;
-                    plane.Height = ChartPad * 2 + (order.Max(node => node.Depth) + 1) * (ChartHeight + ChartGapY) - ChartGapY;
+                    foreach (var card in graph.Cards) positions[card.Id] = new Rect(card.X, card.Y, ChartWidth, ChartHeight);
+                    plane.Width = graph.Width + (chartLinks && pairs.Count > 0 ? ChartBulge : 0); plane.Height = graph.Height;
                 }
-                foreach (var parent in order) foreach (var child in parent.Children)
+                void Edge(IEnumerable<(double X, double Y)> points, bool ended)
                 {
-                    var p = positions[parent.Organization.Text("id")]; var c = positions[child.Organization.Text("id")];
-                    var points = narrow ? new PointCollection { new(p.X + 12, p.Bottom), new(p.X + 12, c.Y + ChartHeight / 2), new(c.X, c.Y + ChartHeight / 2) }
-                        : new PointCollection { new(p.X + ChartWidth / 2, p.Bottom), new(p.X + ChartWidth / 2, p.Bottom + ChartGapY / 2), new(c.X + ChartWidth / 2, p.Bottom + ChartGapY / 2), new(c.X + ChartWidth / 2, c.Y) };
-                    var edge = new Polyline { Points = points, Stroke = Paint("B8B5AF", "5F5D58"), StrokeThickness = 1.4, IsHitTestVisible = false };
-                    if (child.Organization.Text("status") != "active") { edge.Opacity = .7; edge.StrokeDashArray = new DoubleCollection { 3 / 1.4, 3 / 1.4 }; }
+                    var collection = new PointCollection(); foreach (var (x, y) in points) collection.Add(new Point(x, y));
+                    var edge = new Polyline { Points = collection, Stroke = Paint("B8B5AF", "5F5D58"), StrokeThickness = 1.4, IsHitTestVisible = false };
+                    if (ended) { edge.Opacity = .7; edge.StrokeDashArray = new DoubleCollection { 3 / 1.4, 3 / 1.4 }; }
                     plane.Children.Add(edge);
                 }
+                if (narrow)
+                {
+                    foreach (var card in graph.Cards)
+                    {
+                        if (!graph.Parents.TryGetValue(card.Id, out var parentId)) continue;
+                        var p = positions[parentId]; var c = positions[card.Id];
+                        Edge([(p.X + 12, p.Bottom), (p.X + 12, c.Y + ChartHeight / 2), (c.X, c.Y + ChartHeight / 2)], card.Organization.Text("status") != "active");
+                    }
+                }
+                else foreach (var line in graph.Lines) Edge(line.Points, line.Ended);
                 if (chartLinks) foreach (var (pair, tips) in pairs)
                 {
-                    var a = positions[pair.A]; var b = positions[pair.B]; var ay = a.Y + ChartHeight / 2; var by = b.Y + ChartHeight / 2;
-                    Point start, end, firstControl, secondControl;
-                    if (!narrow && Math.Abs(a.X - b.X) >= ChartWidth)
-                    {
-                        var left = a.X < b.X ? a : b; var right = a.X < b.X ? b : a; var ly = a.X < b.X ? ay : by; var ry = a.X < b.X ? by : ay;
-                        var mid = (left.Right + right.X) / 2; start = new(left.Right, ly); end = new(right.X, ry); firstControl = new(mid, ly); secondControl = new(mid, ry);
-                    }
-                    else { var outside = Math.Max(a.Right, b.Right) + ChartBulge * .8; start = new(a.Right, ay); end = new(b.Right, by); firstControl = new(outside, ay); secondControl = new(outside, by); }
-                    var figure = new PathFigure { StartPoint = start }; figure.Segments.Add(new BezierSegment { Point1 = firstControl, Point2 = secondControl, Point3 = end }); var geometry = new PathGeometry(); geometry.Figures.Add(figure);
+                    var a = positions[pair.A]; var b = positions[pair.B];
+                    (double X, double Y)[] curve;
+                    if (narrow) { var outside = Math.Max(a.Right, b.Right) + ChartBulge * .8; curve = [(a.Right, a.Y + ChartHeight / 2), (outside, a.Y + ChartHeight / 2), (outside, b.Y + ChartHeight / 2), (b.Right, b.Y + ChartHeight / 2)]; }
+                    else curve = OrganizationLayout.Link((a.X, a.Y), (b.X, b.Y));
+                    var figure = new PathFigure { StartPoint = new Point(curve[0].X, curve[0].Y) };
+                    figure.Segments.Add(new BezierSegment { Point1 = new Point(curve[1].X, curve[1].Y), Point2 = new Point(curve[2].X, curve[2].Y), Point3 = new Point(curve[3].X, curve[3].Y) });
+                    var geometry = new PathGeometry(); geometry.Figures.Add(figure);
                     var line = new NativePath { Data = geometry, Stroke = Paint("7058B8", "A894E0"), StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 4 / 1.2, 3 / 1.2 }, Opacity = .5 };
                     ToolTipService.SetToolTip(line, string.Join("\n", tips)); plane.Children.Add(line); sharedLines.Add((pair.A, pair.B, line));
                 }
-                foreach (var node in order)
+                foreach (var card in graph.Cards)
                 {
-                    var item = node.Organization; var id = item.Text("id"); var point = positions[id]; var ended = item.Text("status") != "active";
+                    var item = card.Organization; var id = card.Id; var point = positions[id]; var ended = item.Text("status") != "active";
                     SolidColorBrush Color(SolidColorBrush brush)
                     {
                         if (!ended) return brush;
@@ -275,27 +256,33 @@ public sealed partial class MainWindow
                         return new OverviewChipView { Content = text, Foreground = ink, FontSize = 10.5, Background = background,
                             Height = 20, Padding = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(10), VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false };
                     }
-                    var nameRow = new Grid { ColumnSpacing = 6, Height = 22, UseLayoutRounding = false };
-                    nameRow.ColumnDefinitions.Add(new() { Width = new GridLength(22) }); nameRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-                    var badge = SidebarOrgFace(item); nameRow.Children.Add(badge);
-                    var name = ChartText(item.Text("name"), 13, Color(Ink), 650); name.TextTrimming = TextTrimming.CharacterEllipsis; name.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(name, 1); nameRow.Children.Add(name);
-                    void NameChip(string value, string kind = "") { nameRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); var chip = Chip(value, kind, kind == "cab"); Grid.SetColumn(chip, nameRow.ColumnDefinitions.Count - 1); nameRow.Children.Add(chip); label.Add(value); }
-                    if (item.Flag("cabinet")) NameChip(T("org.cabinet_chip"), "cab");
-                    if (item.Text("kind") == "subgroup") NameChip(T("org.kind_subgroup"));
-                    if (ended) NameChip(T(item.Text("status") == "closed" ? "org.status_closed" : "org.status_dissolved"));
+                    // A narrow, tall card: the badge with the kind chips, the name on up to two lines, the leader, then the
+                    // members with the decisions waiting and the members shared with other organizations (when there are any).
+                    var header = new Grid { ColumnSpacing = 6, Height = 22, UseLayoutRounding = false };
+                    header.ColumnDefinitions.Add(new() { Width = new GridLength(22) }); header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+                    var badge = SidebarOrgFace(item); header.Children.Add(badge);
+                    void KindChip(string value, string kind = "") { header.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); var chip = Chip(value, kind, true); Grid.SetColumn(chip, header.ColumnDefinitions.Count - 1); header.Children.Add(chip); label.Add(value); }
+                    if (item.Flag("cabinet")) KindChip(T("org.cabinet_chip"), "cab");
+                    if (item.Text("kind") == "subgroup") KindChip(T("org.kind_subgroup"));
+                    if (ended) KindChip(T(item.Text("status") == "closed" ? "org.status_closed" : "org.status_dissolved"));
+                    var name = ChartText(item.Text("name"), 13, Color(Ink), 650);
+                    name.TextWrapping = TextWrapping.Wrap; name.MaxLines = 2; name.TextTrimming = TextTrimming.CharacterEllipsis;
+                    name.LineHeight = 18; name.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; name.VerticalAlignment = VerticalAlignment.Top;
                     var leadLine = ChartText(lead, 11.5, ink2); leadLine.TextTrimming = TextTrimming.CharacterEllipsis;
+                    leadLine.LineHeight = 18; leadLine.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; leadLine.VerticalAlignment = VerticalAlignment.Center;
                     var counts = new Grid { ColumnSpacing = 6, Height = 20, UseLayoutRounding = false };
-                    counts.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); counts.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); counts.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); counts.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+                    counts.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
                     var members = ChartText(T("common.members", ("n", item.Text("members"))), 11.5, ink2); members.TextTrimming = TextTrimming.CharacterEllipsis; members.VerticalAlignment = VerticalAlignment.Center; counts.Children.Add(members);
-                    var decisions = Chip(T("chart.decisions", ("n", item.Text("decisions"))), int.TryParse(item.Text("decisions"), out var count) && count > 0 ? "warn" : ""); Grid.SetColumn(decisions, 1); counts.Children.Add(decisions);
-                    if (here.Count > 0) { var shared = Chip(T("chart.shared", ("n", here.Count)), "sec"); Grid.SetColumn(shared, 2); counts.Children.Add(shared); }
-                    var contents = new Grid { RowSpacing = 4, VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false };
-                    contents.RowDefinitions.Add(new() { Height = GridLength.Auto }); contents.RowDefinitions.Add(new() { Height = GridLength.Auto }); contents.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                    contents.Children.Add(nameRow); Grid.SetRow(leadLine, 1); contents.Children.Add(leadLine); Grid.SetRow(counts, 2); contents.Children.Add(counts);
+                    void CountChip(OverviewChipView chip) { counts.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); Grid.SetColumn(chip, counts.ColumnDefinitions.Count - 1); counts.Children.Add(chip); }
+                    if (int.TryParse(item.Text("decisions"), out var count) && count > 0) CountChip(Chip(T("chart.decisions", ("n", item.Text("decisions"))), "warn"));
+                    if (here.Count > 0) CountChip(Chip(T("chart.shared", ("n", here.Count)), "sec"));
+                    var contents = new Grid { VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false };
+                    foreach (var rowHeight in new double[] { 22, 4, 36, 2, 18, 2, 20 }) contents.RowDefinitions.Add(new() { Height = new GridLength(rowHeight) });
+                    contents.Children.Add(header); Grid.SetRow(name, 2); contents.Children.Add(name); Grid.SetRow(leadLine, 4); contents.Children.Add(leadLine); Grid.SetRow(counts, 6); contents.Children.Add(counts);
                     var fill = item.Flag("cabinet") ? Paint("F3F0FA", "2C2937") : Paint("FFFFFF", "252523");
                     var stroke = Color(item.Flag("cabinet") ? Paint("7058B8", "A894E0") : Paint("DEDBD4", "3A3936"));
                     var button = new ChartNodeButton { Content = contents, Width = point.Width, Height = ChartHeight, IsCurrent = id == org, Background = Color(fill), Foreground = Color(Ink),
-                        BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Colors.Transparent), Padding = new Thickness(11, 0, 11, 0), CornerRadius = new CornerRadius(12), UseLayoutRounding = false,
+                        BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Colors.Transparent), Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(12), UseLayoutRounding = false,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, MinWidth = 0, MinHeight = 0,
                         Template = XamlTemplates.Load<ControlTemplate>("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='{TemplateBinding CornerRadius}' Padding='{TemplateBinding Padding}'><ContentPresenter Content='{TemplateBinding Content}' HorizontalAlignment='Stretch' VerticalAlignment='Center'/></Border></ControlTemplate>") };
                     label.Add(lead); label.Add(members.Text); label.Add(T("chart.decisions", ("n", item.Text("decisions")))); if (here.Count > 0) label.Add(T("chart.shared", ("n", here.Count)));
@@ -344,15 +331,9 @@ public sealed partial class MainWindow
                     if (ended) Grayscale(badge);
                     Canvas.SetLeft(surface, point.X); Canvas.SetTop(surface, point.Y); plane.Children.Add(surface);
                 }
-                Rect Bounds(IEnumerable<ChartNode> nodes, double bulge)
-                {
-                    var points = nodes.Select(node => positions[node.Organization.Text("id")]).ToArray(); var x = points.Min(point => point.X); var y = points.Min(point => point.Y);
-                    return new Rect(x, y, points.Max(point => point.Right) - x + bulge, points.Max(point => point.Bottom) - y);
-                }
-                IEnumerable<ChartNode> Below(ChartNode node) { yield return node; foreach (var child in node.Children) foreach (var descendant in Below(child)) yield return descendant; }
-                allBounds = Bounds(order, sharedLines.Count > 0 ? ChartBulge * .8 : 0);
-                var from = order.FirstOrDefault(node => node.Organization.Text("id") == focus);
-                focusBounds = from != null ? Bounds(Below(from), from.Children.Count > 0 && sharedLines.Count > 0 ? ChartBulge * .8 : 0) : null;
+                var all = graph.Bounds(links: sharedLines.Count > 0); allBounds = new Rect(all.X, all.Y, all.W, all.H);
+                focusBounds = null;
+                if (focus.Length > 0 && positions.ContainsKey(focus)) { var around = graph.Bounds(focus, sharedLines.Count > 0); focusBounds = new Rect(around.X, around.Y, around.W, around.H); }
                 if (narrow)
                 {
                     ApplyView();
@@ -360,7 +341,7 @@ public sealed partial class MainWindow
                 }
                 else if (!hasView || autoFit != null) Fit(autoFit ?? "focus");
                 else { ClampView(); ApplyView(); }
-                first = false;
+                first = false; chartCardsDrawn = positions.Count; chartViewScale = narrow ? 1 : viewScale;
             }
             finally { drawing = false; }
         }
@@ -407,7 +388,12 @@ public sealed partial class MainWindow
         viewport.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(EndPointer), true);
         viewport.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
-            if (narrow) return; var point = e.GetCurrentPoint(viewport); Zoom(Math.Exp(point.Properties.MouseWheelDelta * .0015), point.Position.X, point.Position.Y); e.Handled = true;
+            if (narrow) return; var point = e.GetCurrentPoint(viewport); var delta = point.Properties.MouseWheelDelta;
+            if ((e.KeyModifiers & VirtualKeyModifiers.Control) != 0) Zoom(Math.Exp(delta * .0015), point.Position.X, point.Position.Y);
+            else if (point.Properties.IsHorizontalMouseWheel) Pan(-delta * .5, 0);
+            else if ((e.KeyModifiers & VirtualKeyModifiers.Shift) != 0) Pan(delta * .5, 0);
+            else Pan(0, delta * .5);
+            e.Handled = true;
         }), true);
         viewport.DoubleTapped += (_, e) =>
         {

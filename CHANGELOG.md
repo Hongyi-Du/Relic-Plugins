@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The organization chart fits one screen, or grows downwards.** It used to be one long strip (each organization
+  without children took a column), shown at about 45% for 16 organizations. Now organizations below a depth hang their
+  children in a column under them, top-level trees wrap into rows, and the App picks the layout that fits the window
+  best; when nothing fits at 75%, the chart starts at the top and continues downwards. Cards are narrower and taller
+  (176 × 124). Scroll moves the chart; Ctrl+scroll (Cmd+scroll on a Mac) or a pinch zooms.
+  - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
+    较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
+    更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
+- **New members start in the desktop app.** On Windows, a new Claude Code or Codex member opens in the Claude or Codex
+  desktop app when it is installed, so you find it there instead of in a terminal; existing seats keep their own
+  setting. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session works
+  again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，新加的 Claude Code、Codex 成员默认在桌面版里打开，不再
+    开在终端里找不到；已有席位保持原设置。给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用
+    （以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在 Codex 里打开。
 - **Four protocol bugs fixed.**
   - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
     notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once
@@ -57,6 +72,21 @@
   - 安装器最后的提示也改成新版 Codex 的位置：Codex 还没信任 Relic 的钩子时，提示在 Codex 桌面版的「插件」里打开
     Relic 点「全部信任」（或在「设置 → Hooks」里信任），命令行版 Codex 输 `/hooks`。原来只写了 `/hooks`，桌面版
     聊天框已经不认这个命令。
+- The organization chart fits on one screen when it can, and otherwise grows downwards instead of into a long strip.
+  Its cards are narrower and taller (the name may take two lines; decisions and shared members show only when there
+  are any). The organizations under a department hang in a column below it when that keeps the chart on one screen;
+  among the ways to lay it out, the chart takes the one that shows it largest, a narrower one when the sizes are close.
+  When nothing fits at a readable size (75%), it keeps its full width readable, starts at the top and continues below.
+  Scrolling now moves the chart; Ctrl+scroll (⌘ or Ctrl on a Mac) or a pinch zooms. On 2026-12-14 the person's 16
+  organizations made a strip of 11 columns that fitted the window at about 45%; they now fit at about 91%. Windows and
+  macOS compute the same layout: `scripts/orgchart_layout.py` is the reference and writes
+  `native/fixtures/orgchart-layout.json`, which both clients' tests check card by card and line by line.
+  - 组织关系图能放进一屏时就放进一屏，放不下就往下延伸，不再拉成很长的一条横排。卡片改得更窄更高（名字可以占两行；有待决定
+    的事、有兼任的成员时才显示这两项）。能保住一屏时，部门下面的组织竖着挂在它下面；在各种排法里取显示得最大的一种，大小
+    差不多时取更窄的。哪种都没法以能看清的大小（75%）放下时，宽度保持能看清，从顶部开始往下延伸。滚动现在是移动关系图；
+    按住 Ctrl 滚动（Mac 上 ⌘ 或 Ctrl）或双指捏合是缩放。2026-12-14 你的 16 个组织排成 11 列的横条，缩到约 45% 才放得下；
+    现在约 91%。Windows 和 macOS 算的是同一个排版：参考实现是 `scripts/orgchart_layout.py`，它生成
+    `native/fixtures/orgchart-layout.json`，两端的测试逐张卡片、逐条连线核对。
 
 ## v0.9.1-beta.1 — 2026-12-14
 
