@@ -78,9 +78,12 @@ An organization with keep-going on goes on with its work between the person's vi
     - `check`: a judgment program of your own, for friction the three effects above cannot express (see the next section).
   - **A rule stops one call, never the work.** A call a rule sends to review gets a request id, and Relic asks the members who can approve it at once; once one approves (`review op=approve`), make the same call again. Nobody approves their own call, and a call a rule denies is done another way. Never stop and wait for the person because a rule blocked you: go on with the rest.
 - **Pauses end; questions run out.** Switching auto-wake or keep-going off is a pause: give it an end with `until` (a time, `6h`, `quota:codex`, `idle`), or Relic asks you every 2 hours whether the reason is still there. Ask the person a question once, as a message to `human` with `recommend` (and `executor`): an hour later, if the person has not answered, the executor goes ahead with the recommendation. Read what the person typed into your organization's sessions with `work op=said` instead of asking members for the exact words.
-  Rules cannot gate the organization's own tools and cannot veto every action.
+  Rules cannot gate the organization's own tools and cannot veto every action: a rule (or a `require_before`
+  prerequisite, or a check example) that names Relic's own tools is refused, since Relic never runs it there.
 - Others vote (`protocol op=vote`). A proposal activates at the threshold: leader plus one more member under `leader` governance, a majority under `peer`.
-- Revise with `supersedes`, retire with `retire_target`; both go through the same vote.
+- Revise with `supersedes`, retire with `retire_target`; both go through the same vote. A protocol has one version
+  in effect: when one revision or retirement of it passes, the other proposals naming it close without taking
+  effect (`protocol op=list` says why); propose against what is in effect now if yours still applies.
 - When an active protocol shaped your work, record it with `protocol op=use` (followed, deviated or inapplicable). This is how the organization learns whether a protocol helps.
 - **Locked protocols.** The person can lock an organization's protocols, and your context then says so. While they are locked, `protocol op=propose` and `op=vote` are refused there; this also covers its subgroups, and with inherit every organization below. Keep working by the protocols in effect, record their use, and keep lessons in reflections or documents. Only the person locks and unlocks: never run the lock script or work around a lock yourself.
 
@@ -110,7 +113,8 @@ cannot carry the lesson.
   example runs when you propose; if one does not come out as expected, nothing is proposed and the answer names it.
 - **`on_error`**: `allow` (default) or `deny`: what happens to a call when the program fails (no answer within 3
   seconds, an exception, an answer that is not a decision, a crash) or when its code is not the code that was proposed
-  (its sha256 is recorded when you propose, and changed code is never run).
+  (its sha256 is recorded when you propose, and changed code is never run). Under `allow` the member whose call ran
+  unchecked is told after the call.
 - **`summary_for_person`** (on the protocol, needed with a check rule): a short note for the person, in the person's
   language (your context names it; for Chinese it must be in Chinese): what the protocol is for, what the program
   judges, when it blocks or sends a call for review.

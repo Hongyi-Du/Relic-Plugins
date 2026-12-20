@@ -560,7 +560,7 @@ def activity_kind(tool):
 
 
 RELIC_TOOLS = {"create", "join", "status", "message", "inbox", "work", "episode", "protocol", "review", "trajectory", "panel",
-               "group", "slack"}
+               "group", "slack", "research"}  # every tool of relic_core/api.py (tests/test_protocol_bugs.py checks it)
 # Chat members (relic_core/chat.py) discuss but have no files or commands: a ChatGPT chat ("chatgpt:<chat id>") and a
 # Claude chat of the Claude desktop app ("claude-chat:<name>").
 CHAT_HARNESSES = ("chatgpt", "claude-chat")
@@ -570,6 +570,38 @@ HARNESSES = ("claude-code", "codex", "antigravity") + CHAT_HARNESSES
 def is_relic_tool(tool):
     # Claude Code names plugin tools mcp__plugin_relic_org__<tool>, Codex mcp__relic_org__<tool>.
     return tool.startswith("mcp__") and "relic_org__" in tool and short_tool(tool) in RELIC_TOOLS
+
+
+# The names a rule's tool patterns can meet Relic's own tools by: Claude Code's mcp__plugin_relic_org__<tool>, Codex's
+# mcp__relic_org__<tool> and the short name (_tool_matches tries it too). The hook never runs a rule on them
+# (Store.gate) and does not count their calls as activity (Store.record_activity).
+RELIC_TOOL_NAMES = tuple(name for tool in sorted(RELIC_TOOLS)
+                         for name in ("mcp__plugin_relic_org__" + tool, "mcp__relic_org__" + tool, tool))
+# Calls the hook does judge, as the harnesses name them, and tools of other MCP servers.
+GATED_TOOLS = ("Bash", "PowerShell", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Glob", "Grep", "LS",
+               "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite", "SendMessage", "Skill", "exec_command", "shell",
+               "apply_patch", "mcp__x__y", "mcp__plugin_x_y__z")
+
+
+def relic_only(pattern):
+    """Whether a tool name pattern names Relic's own tools and nothing else: a rule on it would never run, and a
+    prerequisite on it (require_before) could never be met. Relic's tool names themselves count ("message" is
+    Relic's message tool; another server's tool of that name is named in full, mcp__<server>__message), and so does a
+    wildcard that only meets them; one that also matches names around them ("*message*") does not."""
+    if not isinstance(pattern, str):
+        return False
+
+    def hits(names):
+        return any(fnmatch.fnmatchcase(name, pattern) for name in names)
+
+    if hits(name for tool in GATED_TOOLS for name in (tool, short_tool(tool))):
+        return False
+    if "relic_org" in pattern or pattern in RELIC_TOOL_NAMES:
+        return True
+    if not hits(RELIC_TOOL_NAMES):
+        return False
+    around = [name for tool in RELIC_TOOLS for name in ("x%sx" % tool, "x" + tool, tool + "x", "mcp__other__%sx" % tool)]
+    return not hits(name for near in around for name in (near, short_tool(near)))
 
 
 def harness_of(actor):
@@ -648,6 +680,10 @@ WAY_PAST = ("A strong rule stops one call, never the work. A call a rule sends t
 # blocked member itself (chief, 2026-11-14: no self-approval past a real protection).
 DENIED = ("A rule that denies a call stops that one call, never the work: do it another way, or go on with the rest. Do "
           "not stop and wait for the person because a rule blocked you.")
+# A rule whose tools are Relic's own would look complete and never run (Store.gate leaves Relic's tools alone).
+RELIC_TOOLS_REFUSED = ("tools %s name Relic's own tools. Relic never runs a rule on its own tools, so this rule would "
+                       "look complete and never stop a call. Name the tools whose calls it judges (Bash, Edit, Write, "
+                       "Read, ...); how members use Relic itself belongs in a weak protocol.")
 
 
 def way_past(rid, reviewers):
@@ -721,8 +757,9 @@ def validate_rules(rules):
         tools = rule.get("tools")
         if not isinstance(tools, list) or not tools or not all(isinstance(t, str) and t for t in tools):
             raise OrgError("Each rule needs tool name patterns, e.g. [\"Bash\"] or [\"Edit\", \"Write\"].")
-        if any(is_relic_tool(t) or "relic_org" in t for t in tools):
-            raise OrgError("Rules cannot gate the organization's own governance tools.")
+        named = [t for t in tools if is_relic_tool(t) or relic_only(t)]
+        if named:
+            raise OrgError(RELIC_TOOLS_REFUSED % ", ".join(named))
         if REPLY in tools:
             if tools != [REPLY]:
                 raise OrgError("A rule on Reply judges the reply that ends a member's turn and names no other tool: "
@@ -747,6 +784,14 @@ def validate_rules(rules):
             before = rule.get("before")
             if not isinstance(before, dict) or not before.get("tools"):
                 raise OrgError("require_before needs before: {tools: [...], input_contains?: [...]}.")
+            if not isinstance(before["tools"], list) or not all(isinstance(t, str) and t for t in before["tools"]):
+                raise OrgError("before.tools must be a list of tool name patterns, e.g. [\"Bash\"].")
+            named = [t for t in before["tools"] if is_relic_tool(t) or relic_only(t)]
+            if named:
+                raise OrgError("before.tools %s name Relic's own tools. Relic does not count their calls, so a member "
+                               "could never meet this requirement and every call the rule covers would be blocked. "
+                               "Name a tool whose calls count, e.g. [\"Bash\"] with input_contains [\"pytest\"]."
+                               % ", ".join(named))
         if rule["effect"] == "check":
             _validate_check(rule)
             if tools == [REPLY] and any(example["expect"] == "review" for example in rule["examples"]):
@@ -853,7 +898,11 @@ class Store:
                 CREATE TABLE IF NOT EXISTS timers(kind TEXT, key TEXT, due REAL, ref TEXT, PRIMARY KEY(kind, key));
                 CREATE TABLE IF NOT EXISTS person_words(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, harness TEXT,
                     session TEXT, place TEXT, text TEXT);
+                CREATE TABLE IF NOT EXISTS turn_notes(id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, at REAL,
+                    text TEXT);
             """)
+            # turn_notes: what a session is told after its next tool call (Store.take_turn_notes): a call that ran
+            # without a check because the check program failed and its rule lets calls through then (on_error allow).
             # timers: when a pause a member set ends (wake: an organization's auto-wake, seat: one seat's, drive:
             # keep-going) and when a question to the person runs out (ask): fire_timers acts on the due ones.
             # person_words: what the person typed into a session (the UserPromptSubmit hook), secrets masked, so that
@@ -1261,7 +1310,8 @@ class Store:
         for level in list(reversed(self.ancestors(org))) + [org]:
             protocols = list((level.get("protocols") or {}).values())
             for p in protocols:
-                for ref, how, status in ((p.get("supersedes"), "overridden", "active"),
+                # an override's own revisions keep overriding: otherwise the protocol above came back beside them
+                for ref, how, status in ((self._overridden_by(level, p), "overridden", "active"),
                                          (p.get("retire_target"), "retired", "enacted")):
                     if p.get("status") == status and ref and "/" in str(ref) and ref in passed:
                         owner, gone = passed[ref]
@@ -2419,6 +2469,8 @@ class Store:
                          **({"retire_target": retire_target} if retire_target else {})})
             if p["status"] == "active":
                 self._copy_to_person(db, org, p)
+            if retire_target or supersedes:  # the members' own proposals on it close: it changed from above
+                self._close_rivals(org, db, retire_target or supersedes)
         with self.db() as db:
             self._event(db, own["id"], member, "organization.reached",
                         {"what": "protocol", "org": target["id"], "name": target["name"], "way": "down", "id": pid,
@@ -2444,7 +2496,8 @@ class Store:
         listed = {pid: dict({k: p[k] for k in ("title", "strength", "status", "version", "author", "downward",
                                                 "issued_by", "supersedes", "retire_target", "retired_by")
                              if p.get(k) is not None},
-                            inherit=inherits(p), **({"check": True} if has_check(p) else {}))
+                            inherit=inherits(p), **({"check": True} if has_check(p) else {}),
+                            **({"closed": self.gone_text(p["closed"])} if p.get("closed") else {}))
                   for pid, p in org["protocols"].items()}
         lineage = self.inheritance(org)
         for above, p in lineage["inherited"]:
@@ -2496,6 +2549,10 @@ class Store:
                 rule.update(on_error=rule.get("on_error") or "allow", code_sha256=checker.sha256(rule["code"]))
                 for n, example in enumerate(rule["examples"], 1):
                     call = self._example_call(example["call"], base)
+                    if is_relic_tool(call["tool"]) or call["tool"] in RELIC_TOOLS:
+                        raise OrgError("Rule %d (check), example %d calls %s, one of Relic's own tools: Relic never "
+                                       "runs a check program on its own tools, so this call never reaches it. Give "
+                                       "examples of calls the rule covers." % (index, n, call["tool"]))
                     if not example_in_scope(rule, call):
                         raise OrgError("Rule %d (check), example %d: the rule does not cover this call (it covers %s), "
                                        "so its program would never see it. Give examples of calls the rule covers."
@@ -3555,12 +3612,89 @@ class Store:
         n = len(org["members"])
         return min(2, n) if org["governance"] == "leader" else n // 2 + 1
 
+    # One protocol has one version in effect. A revision (supersedes) or a retirement (retire_target) takes effect only
+    # while what it names is still in effect where it was proposed; once one of them takes effect, the other proposals
+    # naming the same protocol close (status rejected, with closed saying why) instead of waiting for votes they can no
+    # longer use. Without this two revisions proposed side by side both took effect, as two versions binding together
+    # (OrgBench P4: P7 and P8, both v2, 2026-10-24 to 11-14), and a revision passed after a retirement brought the
+    # retired protocol back.
+    def _in_effect_here(self, org, ref):
+        """Whether the protocol a revision or retirement names (P3, or <org id>/P3 from above) is in effect in org."""
+        if "/" in str(ref):
+            return any("%s/%s" % (o["id"], q["id"]) == ref for o, q in self.inherited_protocols(org))
+        return (org["protocols"].get(ref) or {}).get("status") == "active"
+
+    def _gone(self, org, ref):
+        """How the protocol ref stopped being in effect in org: {how, target, by}, how being revised, retired,
+        overridden (a protocol of org overrides it), stopped (a retirement of org stops it) or ended (above)."""
+        if "/" not in str(ref):
+            q = org["protocols"].get(ref) or {}
+            if q.get("status") == "superseded":
+                return {"how": "revised", "target": ref, "by": q.get("superseded_by")}
+            if q.get("status") == "retired":
+                return {"how": "retired", "target": ref, "by": q.get("retired_by")}
+            return {"how": "ended", "target": ref, "by": None}
+        for q in org["protocols"].values():
+            if q.get("status") == "active" and self._overridden_by(org, q) == ref:
+                return {"how": "overridden", "target": ref, "by": q["id"]}
+            if q.get("status") == "enacted" and q.get("retire_target") == ref:
+                return {"how": "stopped", "target": ref, "by": q["id"]}
+        owner, _, pid = str(ref).partition("/")
+        try:
+            q = (self.get(owner).get("protocols") or {}).get(pid) or {}
+        except OrgError:
+            q = {}
+        if q.get("status") == "superseded":
+            return {"how": "revised", "target": ref, "by": "%s/%s" % (owner, q.get("superseded_by"))}
+        if q.get("status") == "retired":
+            by = q.get("retired_by")
+            return {"how": "retired", "target": ref, "by": by if by == HUMAN or not by else "%s/%s" % (owner, by)}
+        return {"how": "ended", "target": ref, "by": None}
+
+    @staticmethod
+    def gone_text(closed):
+        """The reason a proposal closed, for members (protocol op=list, the vote that finds it closed)."""
+        target, by = closed.get("target"), closed.get("by")
+        return {"revised": "%s was revised by %s first" % (target, by),
+                "retired": "%s was retired %s" % (target, "by the person" if by == HUMAN else "by %s" % by),
+                "overridden": "%s is already overridden here by %s" % (target, by),
+                "stopped": "%s is already stopped here by %s" % (target, by)}.get(
+                    closed.get("how"), "%s is no longer in effect here" % target)
+
+    def _close_proposal(self, org, db, p, ref):
+        closed = dict(self._gone(org, ref), at=now())
+        p.update(status="rejected", closed=closed)
+        self._event(db, org["id"], p["author"], "protocol.closed", dict({"id": p["id"]}, **{k: closed[k] for k in
+                                                                                          ("how", "target", "by")}))
+
+    def _close_rivals(self, org, db, ref):
+        """ref was revised, overridden or retired here: the other proposals that name it close."""
+        for q in list(org["protocols"].values()):
+            if q.get("status") == "proposed" and ref in (q.get("supersedes"), q.get("retire_target")):
+                self._close_proposal(org, db, q, ref)
+
+    @staticmethod
+    def _overridden_by(level, p):
+        """The protocol of an organization above ("<org id>/P3") that p, a protocol of level, overrides: the one its
+        supersedes names, through its own revisions (P9 revising P5, which overrides <org id>/P3, overrides it too)."""
+        ref, seen = p.get("supersedes"), set()
+        while ref and "/" not in str(ref) and ref not in seen:
+            seen.add(ref)
+            ref = ((level.get("protocols") or {}).get(ref) or {}).get("supersedes")
+        return ref if ref and "/" in str(ref) else None
+
     def _maybe_activate(self, org, db, p):
         approvals = {m for m, v in p["votes"].items() if v["vote"] == "approve" and m in org["members"]}
         rejects = {m for m, v in p["votes"].items() if v["vote"] == "reject" and m in org["members"]}
         need = self._threshold(org)
         leader_ok = org["governance"] != "leader" or bool(set(leaders(org)) & approvals)
         if leader_ok and len(approvals) >= need:
+            ref = p.get("retire_target") or p.get("supersedes")
+            if ref and not self._in_effect_here(org, ref):
+                # Another revision or retirement of the same protocol took effect first (or the person retired it):
+                # this one would make two versions bind side by side, or bring a retired protocol back. It closes.
+                self._close_proposal(org, db, p, ref)
+                return
             if p.get("retire_target"):
                 target = org["protocols"].get(p["retire_target"])
                 if target and target["status"] == "active":
@@ -3575,6 +3709,8 @@ class Store:
             self._event(db, org["id"], p["author"], "protocol.activated", {"id": p["id"], "strength": p["strength"]})
             if p["status"] == "active":
                 self._copy_to_person(db, org, p)
+            if ref:
+                self._close_rivals(org, db, ref)
         elif len(rejects) > len(org["members"]) - need or (org["governance"] == "leader" and bool(set(leaders(org)) & rejects)):
             p.update(status="rejected")
             self._event(db, org["id"], p["author"], "protocol.rejected", {"id": p["id"]})
@@ -3665,6 +3801,9 @@ class Store:
             if not p:
                 raise OrgError("Unknown protocol.")
             if op == "vote":
+                if p.get("closed"):
+                    raise OrgError("%s closed without taking effect: %s. Propose against what is in effect now if it "
+                                   "still applies." % (p["id"], self.gone_text(p["closed"])))
                 if p["status"] != "proposed":
                     raise OrgError("Only proposals take votes; this one is " + p["status"] + ".")
                 if a.get("vote") not in ("approve", "reject") or not a.get("reason"):
@@ -3729,6 +3868,8 @@ class Store:
                 elif rule["effect"] == "check":
                     checks.append((owner, p, pid, label, rule))
                 elif rule["effect"] == "require_before":
+                    if all(is_relic_tool(t) or relic_only(t) for t in rule["before"].get("tools") or []):
+                        continue  # kept from before Relic refused it: Relic's own calls are not counted, so it is never met
                     if last_edit is None:
                         last_edit = self._last_activity(org["id"], member, kind="edit") or 0.0
                     if not self._has_activity_since(org["id"], member, rule["before"], last_edit):
@@ -3768,7 +3909,71 @@ class Store:
                             {"tool": tool, "reviews": [passed], "protocols": [pid for _, pid, _, _ in blocks]})
             if checks:
                 self._record_checks(db, org, member, tool, tool_input, checks, outcomes)
+                if not reasons:
+                    self._note_unchecked(db, actor, checks, outcomes, "call")
         return not reasons, reasons
+
+    def _note_unchecked(self, db, actor, checks, outcomes, what):
+        """A call (or a reply) that went through without its check because the program failed and its rule lets calls
+        through then (on_error allow): the session is told after its next tool call, never left to think it was
+        checked."""
+        for (owner, p, pid, label, rule), outcome in zip(checks, outcomes):
+            if outcome["error"] and outcome["decision"] == "allow":
+                failure = outcome["error"] + (": " + " ".join(outcome["detail"].split())[:160] if outcome["detail"] else "")
+                db.execute("INSERT INTO turn_notes(actor, at, text) VALUES(?,?,?)", (actor, time.time(), (
+                    "Relic: your last %s ran without the check of %s. Its program failed (%s), and the rule lets calls "
+                    "through when that happens (on_error allow). Relic announces the failure in the organization's "
+                    "group chat; until a revision (supersedes) fixes the program, keep that protocol yourself."
+                    % (what, label, failure))))
+
+    def take_turn_notes(self, actor):
+        """The notes waiting for this session (turn_notes), oldest first; they are removed as they are read."""
+        with self.db() as db:
+            rows = db.execute("SELECT id, text FROM turn_notes WHERE actor=? ORDER BY id", (actor,)).fetchall()
+            if rows:
+                db.execute("DELETE FROM turn_notes WHERE id IN (%s)" % ",".join("?" * len(rows)), [r[0] for r in rows])
+            db.execute("DELETE FROM turn_notes WHERE at < ?", (time.time() - 7 * 24 * 3600,))  # sessions long gone
+        return [text for _, text in rows]
+
+    # ---------------- when Relic's own hook fails ----------------
+    HOOK = "(hook)"  # check_alerts: Relic's hook failed to check a call there (Store.hook_failed)
+
+    def binding_rules(self, actor, tool):
+        """["P3 Title", ...]: the strong protocols in effect where the session works that have a rule on calls to tool
+        (or, for tool Reply, on the reply that ends a turn). What the hook could not check when it failed (relic_hook
+        hook_failed); [] when the session holds no seat or nothing binds that tool."""
+        tool = REPLY if tool == REPLY else normalize(tool, {})[0]
+        org, member = self.whoami(self.focused(actor))
+        if not org or is_relic_tool(tool):
+            return []
+        found = []
+        for owner, p in self.effective_protocols(org):
+            if p.get("status") != "active" or p.get("strength") != "strong":
+                continue
+            for rule in p.get("rules") or []:
+                tools = (rule.get("tools") if isinstance(rule, dict) else None) or []
+                if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+                    continue
+                if (tools == [REPLY]) if tool == REPLY else (tools != [REPLY] and _tool_matches(tools, tool)):
+                    found.append("%s %s" % (p["id"] if owner["id"] == org["id"] else "%s/%s" % (owner["id"], p["id"]),
+                                            p["title"]))
+                    break
+        return found
+
+    def hook_failed(self, actor, tool, kind, detail, let_through):
+        """Relic's hook failed while it checked a call (or a reply) of this session: protocol.hook_failed where the
+        session works, and protocol.hook_alert in that organization's group chat once a day per kind of failure."""
+        org, member = self.whoami(self.focused(actor))
+        if not org:
+            return
+        body = {"tool": tool, "kind": kind, "detail": str(detail)[:300], "let_through": bool(let_through)}
+        with self.db() as db:
+            self._event(db, org["id"], member, "protocol.hook_failed", body)
+            fresh = db.execute("INSERT INTO check_alerts VALUES(?,?,?,?) ON CONFLICT(org_id, protocol_id, kind) DO "
+                               "UPDATE SET at=excluded.at WHERE excluded.at - check_alerts.at >= ?",
+                               (org["id"], self.HOOK, kind, time.time(), self.ALERT_EVERY)).rowcount
+            if fresh:
+                self._event(db, org["id"], member, "protocol.hook_alert", body)
 
     def check_reply(self, actor, text):
         """(allowed, reasons) for the reply that ends a member's turn, the text the person reads: the rules on Reply
@@ -3806,6 +4011,8 @@ class Store:
                 self._event(db, org["id"], member, "protocol.blocked", {"tool": REPLY, "reasons": reasons})
             if checks:
                 self._record_checks(db, org, member, REPLY, tool_input, checks, outcomes)
+                if not reasons:
+                    self._note_unchecked(db, actor, checks, outcomes, "reply")
         return not reasons, reasons
 
     # ---------------- check rules: running them ----------------
@@ -4044,11 +4251,13 @@ class Store:
                 raise OrgError("%s is not in effect (it is %s)." % (protocol_id, p["status"]))
             p.update(status="retired", retired_at=now(), retired_by=HUMAN)
             self._event(db, org_id, HUMAN, "protocol.retired_by_person", {"id": protocol_id, "title": p["title"]})
+            self._close_rivals(org, db, protocol_id)  # a revision passed later would bring it back
             name = org["name"]
-        with self.db() as db:
-            for d in below:
+        for d in below:
+            with self.change(d["id"]) as (there, db):
                 self._event(db, d["id"], HUMAN, "protocol.retired_by_person",
                             {"id": ref, "title": p["title"], "from": org_id, "from_name": name})
+                self._close_rivals(there, db, ref)
         return {"org_id": org_id, "protocol_id": protocol_id, "status": "retired", "below": [d["id"] for d in below]}
 
     def issue_by_person(self, org_id, a):

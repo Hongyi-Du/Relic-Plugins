@@ -175,16 +175,27 @@ def main():
     except ValueError:
         event = {}
     tool_hook = isinstance(event, dict) and event.get("hookEventName") == "PreToolUse"
+    relic = None
     try:
         relic = relic_event(event) if isinstance(event, dict) else None
         output = answer(event, relic, Store()) if relic and relic.get("session_id") else (
             {"decision": "ask"} if tool_hook else {})
-    except OrgError as error:
-        output = {"decision": "ask"} if tool_hook else inject("Relic: " + str(error))
-    except Exception as error:  # never break the conversation because of the organization layer
-        output = {"decision": "ask"} if tool_hook else inject("Relic hook error (%s): %s" % (type(error).__name__,
-                                                                                          error))
+    except Exception as error:  # never break the conversation because of the organization layer, nor let a rule lapse
+        output = failed(relic, error, tool_hook)
     sys.stdout.write(json.dumps(output, ensure_ascii=False))
+
+
+def failed(relic, error, tool_hook):
+    """Antigravity's answer when Relic's hook raised: relic_hook.hook_failed decides, as for Claude Code and Codex (a
+    call or reply a strong protocol binds is not let through silently); otherwise the app's own rules decide."""
+    out = relic_hook.hook_failed(relic, error) if isinstance(relic, dict) and relic.get("hook_event_name") else {
+        "systemMessage": ("Relic: %s" if isinstance(error, OrgError) else "Relic hook error: %s") % error}
+    decision = (out.get("hookSpecificOutput") or {}).get("permissionDecision")
+    if decision == "deny":
+        return {"decision": "deny", "reason": out["hookSpecificOutput"].get("permissionDecisionReason") or "Relic"}
+    if out.get("decision") == "block":  # a reply Relic could not check: the turn goes on once
+        return {"decision": "continue", "reason": out.get("reason") or ""}
+    return {"decision": "ask"} if tool_hook else inject(out.get("systemMessage") or "")
 
 
 if __name__ == "__main__":
