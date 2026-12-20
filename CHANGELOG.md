@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The organization chart fits one screen, or grows downwards.** It used to be one long strip (each organization
+  without children took a column), shown at about 45% for 16 organizations. Now organizations below a depth hang their
+  children in a column under them, top-level trees wrap into rows, and the App picks the layout that fits the window
+  best; when nothing fits at 75%, the chart starts at the top and continues downwards. Cards are narrower and taller
+  (176 × 124). Scroll moves the chart; Ctrl+scroll (Cmd+scroll on a Mac) or a pinch zooms.
+  - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
+    较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
+    更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
+- **New members start in the desktop app.** On Windows, a new Claude Code or Codex member opens in the Claude or Codex
+  desktop app when it is installed, so you find it there instead of in a terminal; existing seats keep their own
+  setting. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session works
+  again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，新加的 Claude Code、Codex 成员默认在桌面版里打开，不再
+    开在终端里找不到；已有席位保持原设置。给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用
+    （以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在 Codex 里打开。
 - **Four protocol bugs fixed.**
   - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
     notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once
