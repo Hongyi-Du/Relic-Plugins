@@ -585,6 +585,26 @@ def harness_of(actor):
 # apply_patch with the patch text in command.
 # --------------------------------------------------------------------------
 SHELL_TOOLS = {"Bash", "exec_command", "shell", "local_shell", "container.exec", "unified_exec"}
+# [OrgBench integration] Tools of another MCP server that stand for a shell command or a file write, named by the host
+# that starts the members: RELIC_TOOL_ALIASES = {"mcp__env__run": ["Bash", "command"], "mcp__env__write_file":
+# ["Write", "path"]} (tool -> Relic tool, the input field holding the command or the path). Rules written for Bash or
+# Write then cover them, and rules naming the original tool still match (ALIAS_NAMES).
+try:
+    TOOL_ALIASES = {k: (str(v[0]), str(v[1])) for k, v in json.loads(os.environ.get("RELIC_TOOL_ALIASES") or "{}").items()}
+except (ValueError, TypeError, AttributeError, IndexError, KeyError):
+    TOOL_ALIASES = {}
+ALIAS_NAMES = {}
+
+
+def no_member_checks(rules):
+    """[OrgBench integration] RELIC_MEMBER_CHECKS=0: a member's protocol cannot carry a check rule (without
+    RELIC_CHECK_SANDBOX its program runs on the host, outside the task's container). Rules the person issues are not
+    affected."""
+    if os.environ.get("RELIC_MEMBER_CHECKS") == "0" and any(
+            isinstance(rule, dict) and rule.get("effect") == "check" for rule in (rules or [])):
+        raise OrgError("Check rules are turned off in this organization; use deny, require_review or require_before.")
+for _src, (_dst, _field) in TOOL_ALIASES.items():
+    ALIAS_NAMES.setdefault(_dst, set()).update({_src, _src.rsplit("__", 1)[-1] if _src.startswith("mcp__") else _src})
 PATCH_HEADERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
 
 
@@ -596,6 +616,10 @@ def patch_paths(patch):
 def normalize(tool, tool_input):
     """Map a harness-specific tool call to the shared vocabulary: (tool, input)."""
     tool_input = tool_input if isinstance(tool_input, dict) else {"value": tool_input}
+    if tool in TOOL_ALIASES:  # [OrgBench integration] see TOOL_ALIASES
+        relic, field = TOOL_ALIASES[tool]
+        key = "command" if relic == "Bash" else "file_path"
+        return relic, dict(tool_input, **{key: str(tool_input.get(field) or "")})
     if tool in SHELL_TOOLS:
         cmd = tool_input.get("command", tool_input.get("cmd", ""))
         if isinstance(cmd, list):
@@ -756,7 +780,7 @@ def validate_rules(rules):
 
 
 def _tool_matches(patterns, tool):
-    names = {tool, short_tool(tool)}
+    names = {tool, short_tool(tool)} | ALIAS_NAMES.get(tool, set())  # [OrgBench integration] ALIAS_NAMES
     return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
 
 
@@ -2381,6 +2405,7 @@ class Store:
                 if not ep or ep["status"] != "closed" or member not in ep["reflections"]:
                     raise OrgError("A strong protocol is issued from a closed episode of your own organization after "
                                    "you reflected on it.")
+                no_member_checks(a.get("rules"))
                 rules, summary = self.prepare_rules(a.get("rules"), a.get("summary_for_person"), target, a["title"])
         sender = qualified(own["id"], member)
         issued = {"org": own["id"], "name": own["name"], "member": member}
@@ -3582,6 +3607,9 @@ class Store:
         org, member = self.require(actor)
         if op == "list":
             return self._protocol_detail(org, a["protocol_id"]) if a.get("protocol_id") else self._protocol_list(org)
+        if os.environ.get("RELIC_FROZEN") == "1" and op != "use":   # [OrgBench integration]
+            raise OrgError("The protocol book is fixed for this run: protocols can be listed and followed, not "
+                           "proposed, voted, revised or retired.")
         rules, summary = [], None
         if op == "propose" and a.get("strength", "weak") == "strong" and not a.get("retire_target"):
             # before the write transaction: a check rule's examples run as programs, which takes a moment
@@ -3590,6 +3618,7 @@ class Store:
             ep = org["episodes"].get(a.get("episode_id"))
             if not ep or ep["status"] != "closed" or member not in ep["reflections"]:
                 raise OrgError("A strong protocol is proposed from a closed episode after you reflected on it.")
+            no_member_checks(a.get("rules"))
             rules, summary = self.prepare_rules(a.get("rules"), a.get("summary_for_person"), org, a["title"])
         with self.change(org["id"]) as (org, db):
             if op == "propose":

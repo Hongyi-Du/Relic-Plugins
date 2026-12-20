@@ -311,7 +311,22 @@ def actor_of(args, meta=None, store=None):
     thread = thread or os.getenv("CODEX_THREAD_ID")  # Codex desktop names the thread in the server's environment
     if thread:
         return "codex:" + str(thread)
-    return seat_actor(store) or os.getenv("RELIC_ACTOR") or "local"
+    return seat_actor(store) or env_seat_actor(store) or os.getenv("RELIC_ACTOR") or "local"
+
+
+def env_seat_actor(store):
+    """[OrgBench integration] A host that starts each member with its own Relic server names the seat in that server's
+    environment (RELIC_ORG, RELIC_MEMBER, as for the hooks): a call that comes without the hook's actor stamp is then
+    the seat's current carrier's. Only with RELIC_ENV_SEAT_ACTOR=1."""
+    if os.getenv("RELIC_ENV_SEAT_ACTOR") != "1" or store is None:
+        return None
+    org_id, member = os.getenv("RELIC_ORG"), os.getenv("RELIC_MEMBER")
+    if not (org_id and member):
+        return None
+    try:
+        return ((store.get(org_id).get("members") or {}).get(member) or {}).get("carrier") or None
+    except Exception:
+        return None
 
 
 def call(store, name, args, meta=None):

@@ -20,7 +20,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from relic_core import claude_desktop, monitor, wake  # noqa: E402
 from relic_core.context import render, render_messages, render_seats  # noqa: E402
-from relic_core.store import OrgError, Store, away_go_on, away_refusal, is_relic_tool  # noqa: E402
+from relic_core.store import OrgError, Store, TOOL_ALIASES, away_go_on, away_refusal, is_relic_tool  # noqa: E402
+
+# [OrgBench integration] a command the host ran through an aliased tool ends with "[exit code N]" (bin/orgbench_mcp.py)
+EXIT_CODE = re.compile(r"\[exit code (-?\d+)\]\s*$")
 
 WAKE_EVENTS = {"SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SubagentStop"}
 CONTEXT_LIMIT = 9500
@@ -55,6 +58,8 @@ def harness():
 
 
 def tool_prefix():
+    if os.getenv("RELIC_TOOL_PREFIX"):  # [OrgBench integration] the host gave the Relic server its own name
+        return os.environ["RELIC_TOOL_PREFIX"]
     if harness() == "antigravity":  # Antigravity calls them through call_mcp_tool (antigravity_hook.py)
         return "relic_relic_org/"
     return "mcp__relic_org__" if harness() == "codex" else "mcp__plugin_relic_org__"
@@ -293,8 +298,11 @@ def respond(event, store):
             return {}
         unread = len(store.unread(actor, mark=False))
         tools = tool_prefix() + "*"
-        text = ("You are a member of a Relic organization. Use the relic skill and the %s tools "
-                "to coordinate.\n" % tools + render(store, org, member, unread))
+        skill = os.environ.get("RELIC_SKILL_FILE")   # [OrgBench integration] no Skill tool: the skill is a file
+        how = ("Read the relic skill (%s, with your Read tool; it is outside the container) and use the %s tools" % (skill, tools)) if skill else (
+            "Use the relic skill and the %s tools" % tools)
+        text = ("You are a member of a Relic organization. %s to coordinate.\n" % how
+                + render(store, org, member, unread))
         return context_output(name, text + seats_line(store, actor, org))
 
     if name == "SubagentStart":
@@ -348,13 +356,21 @@ def respond(event, store):
         tool_input = event.get("tool_input") or {}
         response = event.get("tool_response")
         output = ""
-        if isinstance(response, dict):
+        blocks = response if isinstance(response, list) else (
+            response.get("content") if isinstance(response, dict) and isinstance(response.get("content"), list) else None)
+        if blocks is not None:  # [OrgBench integration] an MCP tool's result: its text blocks
+            output = " ".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict))
+        elif isinstance(response, dict):
             output = " ".join(str(response.get(k, "")) for k in ("stdout", "stderr", "error", "output"))
         elif isinstance(response, str):
             output = response
+        failed = name == "PostToolUseFailure"
+        if not failed and tool in TOOL_ALIASES:  # [OrgBench integration] a command that ended with a non-zero code
+            code = EXIT_CODE.search(output.strip())
+            failed = bool(code) and code.group(1) != "0"
         output += " " + str(event.get("error", ""))
         if isinstance(tool_input, dict):
-            store.record_activity(actor, tool, tool_input, failed=(name == "PostToolUseFailure"), output=output[-20000:],
+            store.record_activity(actor, tool, tool_input, failed=failed, output=output[-20000:],
                                   cwd=event.get("cwd"))
         msgs = peer_messages(store, actor)
         return context_output(name, msgs) if msgs else {}
@@ -413,7 +429,29 @@ def main():
         output = {"systemMessage": "Relic: " + str(error)}
     except Exception as error:  # never break the session because of the organization layer
         output = {"systemMessage": "Relic hook error (%s): %s" % (type(error).__name__, error)}
+        output = hook_error(event, error, output)
     sys.stdout.write(json.dumps(output, ensure_ascii=False))
+
+
+def hook_error(event, error, output):
+    """[OrgBench integration] An error is appended to RELIC_HOOK_ERRORS (a JSONL file), so that an experiment can count
+    the calls its rules never judged. With RELIC_FAIL_CLOSED=1 a PreToolUse on a non-Relic tool is then refused."""
+    path = os.getenv("RELIC_HOOK_ERRORS")
+    if path:
+        try:
+            import time
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": time.time(), "event": event.get("hook_event_name"),
+                                    "session": event.get("session_id"), "tool": event.get("tool_name"),
+                                    "error": "%s: %s" % (type(error).__name__, error)}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+    if (os.getenv("RELIC_FAIL_CLOSED") == "1" and event.get("hook_event_name") == "PreToolUse"
+            and not is_relic_tool(str(event.get("tool_name") or ""))):
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": "Relic hook error, call refused (fail-closed): %s"
+                                       % error}}
+    return output
 
 
 if __name__ == "__main__":

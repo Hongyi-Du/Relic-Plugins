@@ -24,6 +24,7 @@ import datetime
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from .process import creation_flags
 import sys
@@ -159,6 +160,38 @@ def _environment(folder):
     return {"TMPDIR": folder}
 
 
+# [OrgBench integration] RELIC_CHECK_SANDBOX=bwrap: a program runs in a bubblewrap sandbox. It sees this Python, the C
+# library and the time zones, all read-only, and an empty /tmp of its own; no other file of the host, no network, no
+# process of the host, at most MEMORY_CAP bytes of memory and files of at most FILE_CAP bytes. What it is given (code
+# and call) and what it answers do not change.
+FILE_CAP = 64 * 1024 * 1024
+SANDBOX_LIBS = ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/share/zoneinfo",
+                "/etc/ld.so.cache")
+
+
+def sandboxed():
+    return os.environ.get("RELIC_CHECK_SANDBOX") == "bwrap"
+
+
+def _sandbox_command():
+    """The command that runs this Python in the sandbox, up to Python's own arguments. OSError when it cannot: a
+    program then does not run at all (unavailable), never outside the sandbox."""
+    bwrap, prlimit = shutil.which("bwrap", path="/usr/bin:/bin"), shutil.which("prlimit", path="/usr/bin:/bin")
+    if not bwrap or not prlimit:
+        raise OSError("the check sandbox needs bwrap and prlimit on this host")
+    home = Path(sys.base_prefix).resolve()
+    exe = Path(python()).resolve()
+    if home == Path("/") or home == Path("/usr") or home not in exe.parents:
+        raise OSError("the check sandbox needs a Python in a folder of its own, not %s" % exe)
+    command = [prlimit, "--as=%d" % MEMORY_CAP, "--fsize=%d" % FILE_CAP, "--core=0", "--", bwrap, "--unshare-all", "--die-with-parent",
+               "--clearenv", "--setenv", "TMPDIR", "/tmp", "--ro-bind", home.as_posix(), "/python"]
+    for path in SANDBOX_LIBS:
+        command += ["--ro-bind-try", path, path]
+    return command + ["--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc",
+                      "--dev", "/dev", "--tmpfs", "/tmp", "--remount-ro", "/", "--chdir", "/tmp",
+                      "/python/" + exe.relative_to(home).as_posix()]
+
+
 def _feed(stream, data):
     try:
         stream.write(data)
@@ -261,7 +294,8 @@ def run(code, call, timeout=None):
         return {"error": "invalid", "detail": "the call cannot be passed as JSON: %s" % error}
     with tempfile.TemporaryDirectory(prefix="relic-check-", ignore_cleanup_errors=True) as folder:
         try:
-            proc = subprocess.Popen([python(), "-I", "-S", "-X", "utf8", "-c", RUNNER], stdin=subprocess.PIPE,
+            command = _sandbox_command() if sandboxed() else [python()]
+            proc = subprocess.Popen(command + ["-I", "-S", "-X", "utf8", "-c", RUNNER], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=folder,
                                     env=_environment(folder), creationflags=NO_WINDOW, start_new_session=not WINDOWS)
         except OSError as error:
