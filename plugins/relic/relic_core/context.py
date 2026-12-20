@@ -275,7 +275,8 @@ def _lines(store, org, member, unread_count, full):
         add(slack_line)
     if len({s.get("harness", "claude-code") for s in org["members"].values()}) > 1:
         add("Members run on different harnesses (Claude Code, Codex). Protocol rules use one tool vocabulary for "
-            "everyone: Bash for shell commands, Edit/Write for file changes (Codex apply_patch counts as Edit), "
+            "everyone: Bash for shell commands (PowerShell counts as Bash), Edit/Write for file changes (Codex "
+            "apply_patch counts as Edit), "
             "Read for reads.")
     if org.get("kind") == "subgroup":
         add("This is a subgroup, made for one piece of work under %s; it inherits that organization's "

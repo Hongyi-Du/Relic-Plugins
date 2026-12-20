@@ -65,7 +65,7 @@ Hook 自身限制输出为 9500 字符，Codex 的 `additionalContextLimit: 0` �
 {"effect":"deny","tools":["Edit","Write"],"path_glob":"src/api/*","except_roles":["api-owner"],"reason":"修改 API 前先与负责人协调。"}
 ```
 
-此规则只是可选示例，不会被预装。Relic 将支持的 Codex shell 调用映射为 `Bash`，补丁映射为 `Edit`，并检查补丁涉及的各个路径。Relic App 运行的、没有 Relic hooks 的会话里，ACP 工具调用按同样的词汇映射（shell 命令为 `Bash`；编辑、删除、移动为 `Edit`；读取为 `Read`；搜索为 `Grep`；抓取网页为 `WebFetch`），在会话请求权限时检查；会话不请求权限就做的动作拦不住。实际 hook 覆盖取决于宿主。
+此规则只是可选示例，不会被预装。Relic 将支持的 Codex shell 调用和 Claude Code 的 `PowerShell` 工具映射为 `Bash`，补丁映射为 `Edit`（规则里也可以直接写这些名字），并检查补丁涉及的各个路径。Relic App 运行的、没有 Relic hooks 的会话里，ACP 工具调用按同样的词汇映射（shell 命令为 `Bash`；编辑、删除、移动为 `Edit`；读取为 `Read`；搜索为 `Grep`；抓取网页为 `WebFetch`），在会话请求权限时检查；会话不请求权限就做的动作拦不住。实际 hook 覆盖取决于宿主。
 
 ## 环境变量
 

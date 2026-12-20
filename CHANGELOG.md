@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Rules on `Bash` cover PowerShell too.** Claude Code on Windows also runs commands with its `PowerShell` tool, and a
+  strong rule on `Bash` (a disk gate, "run the tests before you commit") did not see them. PowerShell counts as `Bash`
+  now, and its runs count where a rule asks for a command first. A rule written with a harness's own name for its shell
+  or patch tool (`PowerShell`, `exec_command`, `apply_patch`) holds for every member, as `Bash` and `Edit` do.
+  - **`Bash` 规则也管 PowerShell。** Windows 上的 Claude Code 还会用 `PowerShell` 工具跑命令，写给 `Bash` 的强规则（比如磁盘
+    门禁、「提交前先跑测试」）以前看不到这些命令。现在 PowerShell 算作 `Bash`，规则要求「先跑某条命令」时，用 PowerShell 跑的
+    也算。规则里直接写各家自己的工具名（`PowerShell`、`exec_command`、`apply_patch`）也一样管所有成员，和写 `Bash`、`Edit` 一样。
 - **The organization chart fits one screen, or grows downwards.** It used to be one long strip (each organization
   without children took a column), shown at about 45% for 16 organizations. Now organizations below a depth hang their
   children in a column under them, top-level trees wrap into rows, and the App picks the layout that fits the window
