@@ -2,6 +2,7 @@
 import json
 import time
 
+from . import alpha
 from .store import REPLY, WAY_PAST, away_note, has_check, language_name, leaders, leads
 
 RECENT_TROUBLE = 24 * 3600  # a check program's failures are mentioned for a day after the latest one
@@ -55,7 +56,14 @@ def pause_lines(store, org, member):
 
 def _stops_calls(protocol):
     """Whether a protocol has a strong rule on tool calls (a rule on Reply judges the reply instead)."""
-    return protocol.get("strength") == "strong" and any(r.get("tools") != [REPLY] for r in protocol.get("rules") or [])
+    return alpha.binds(protocol) and any(r.get("tools") != [REPLY] for r in protocol.get("rules") or [])
+
+
+def _one_line(protocol):
+    """[Alpha rules] A protocol as members read it: its text, the same whatever its strength or alpha is."""
+    words = protocol["guidance"] or "; ".join(_rule_text(r) for r in protocol["rules"])
+    return "%s.%s Guidance: %s" % (protocol["title"], (" When: %s." % protocol["trigger"]) if protocol["trigger"] else "",
+                                   words)
 
 
 def _rule_text(rule):
@@ -111,7 +119,7 @@ def _governance(org):
             else "leader-led (leader: %s)" % heads[0])
 
 
-def render(store, org, member, unread_count=None, full=True):
+def render(store, org, member, unread_count=None, full=True, book_lines=None):
     seat = org["members"][member]
     lines = ["Relic organization '%s' (%s). You are member '%s'%s." % (
         org["name"], org["id"], member, (" with role '%s'" % seat["role"]) if seat.get("role") else "")]
@@ -141,7 +149,7 @@ def render(store, org, member, unread_count=None, full=True):
     elif not org.get("pause"):
         lines.append("Auto-wake is off in this organization%s: a message to a member here starts no turn; its recipient "
                      "reads it at its next tool call or its next turn of its own. If an answer is needed soon, tell "
-                     "the person that auto-wake is off here." % _off_text(store.switched_off(org)))
+                     "the person that auto-wake is off here." % ("" if alpha.frozen() else _off_text(store.switched_off(org))))
     keep = _drive_line(org, member, above)
     if keep:
         lines.append(keep)
@@ -198,18 +206,28 @@ def render(store, org, member, unread_count=None, full=True):
                      "person forwards each one in the Relic App and it comes back as its message. A claude-chat "
                      "member reads its messages with inbox when it is working." % ", ".join(chats))
     active = [p for p in org["protocols"].values() if p["status"] == "active"]
+    # [Alpha rules] Keep the common instructions ahead of the list even when the hook clips a long book.
+    protocol_lines = [] if alpha.on() else lines
     if active:
-        lines.append("Active protocols (organization-owned; they outlive any one member):")
+        protocol_lines.append("Active protocols (organization-owned; they outlive any one member):")
         for p in active:
             source = ", issued by %s" % p["issued_by"]["name"] if p.get("issued_by") else ""
-            if p["strength"] == "weak":
-                lines.append("- %s v%d [weak%s] %s. When: %s. Guidance: %s" % (p["id"], p["version"], source, p["title"], p["trigger"], p["guidance"]))
+            if alpha.on():
+                protocol_lines.append("- %s v%d%s %s" % (
+                    p["id"], p["version"], " [%s]" % source[2:] if source else "", _one_line(p)))
+            elif p["strength"] == "weak":
+                protocol_lines.append("- %s v%d [weak%s] %s. When: %s. Guidance: %s" % (
+                    p["id"], p["version"], source, p["title"], p["trigger"], p["guidance"]))
             else:
-                lines.append("- %s v%d [strong, enforced%s] %s: %s" % (p["id"], p["version"], source, p["title"],
-                                                                      "; ".join(_rule_text(r) for r in p["rules"])))
-        lines.append("When one of these shaped your work, or you chose not to follow it, record it once with protocol "
-                     "op=use (followed, deviated or inapplicable). That is how the organization learns which protocols "
-                     "help and which to revise or retire.")
+                protocol_lines.append("- %s v%d [strong, enforced%s] %s: %s" % (
+                    p["id"], p["version"], source, p["title"], "; ".join(_rule_text(r) for r in p["rules"])))
+    if active or alpha.frozen():  # include the same instructions in the empty control
+        use = ("When one of these shaped your work, or you chose not to follow it, record it once with protocol "
+               "op=use (followed, deviated or inapplicable). That is how the organization learns which protocols "
+               "help and which to revise or retire.")
+        if alpha.frozen():
+            use = alpha.FIXED + " " + alpha.replace_once(use, " and which to revise or retire.", ".")
+        lines.append(use)
     lineage = store.inheritance(org)
     inherited = lineage["inherited"]
     if inherited:
@@ -218,7 +236,9 @@ def render(store, org, member, unread_count=None, full=True):
                      "supersedes=<org id>/<P#> or stop it here with retire_target=<org id>/<P#>, by its own vote, "
                      "unless it was issued from above):")
         for above, p in inherited:
-            if p["strength"] == "weak":
+            if alpha.on():
+                lines.append("- %s/%s v%d [from %s] %s" % (above["id"], p["id"], p["version"], above["name"], _one_line(p)))
+            elif p["strength"] == "weak":
                 lines.append("- %s/%s v%d [weak, from %s] %s. When: %s. Guidance: %s" % (
                     above["id"], p["id"], p["version"], above["name"], p["title"], p["trigger"], p["guidance"]))
             else:
@@ -228,8 +248,15 @@ def render(store, org, member, unread_count=None, full=True):
     for above, p, level, by, how in lineage["replaced"]:
         lines.append("- %s/%s '%s' of %s is %s by %s %s and does not bind here." % (
             above["id"], p["id"], p["title"], above["name"], how, level["name"], by))
-    if any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
-        lines.append(WAY_PAST)
+    if alpha.frozen() or any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
+        past = WAY_PAST
+        if alpha.on():
+            past = alpha.replace_once(past, "A strong rule stops one call", "A protocol that blocks a call stops only that call")
+            past = alpha.replace_once(past, " (their auto-wake brings them)", "")
+        lines.append(past)
+    if alpha.on():
+        # Hooks append the book after tasks, reviews and message delivery. Status still gets the full text.
+        (lines if book_lines is None else book_lines).extend(protocol_lines)
     lines += pause_lines(store, org, member)
     try:  # an organization with research results: where its memory is
         from .research import summary_line
@@ -238,18 +265,21 @@ def render(store, org, member, unread_count=None, full=True):
         research_line = ""
     if research_line:
         lines.append(research_line)
-    for ref, title, kinds, latest in store.check_trouble(org):
+    for ref, title, kinds, latest in ([] if alpha.frozen() else store.check_trouble(org)):
         if time.time() - latest < RECENT_TROUBLE:
-            lines.append("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
-                         "blocked as its on_error says. Propose a revision (supersedes) that fixes it." % (
-                             ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
-                             time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest))))
+            trouble = ("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
+                       "blocked as its on_error says. Propose a revision (supersedes) that fixes it.")
+            if alpha.on():
+                trouble = alpha.replace_once(trouble, "calls it covers are allowed or blocked as its on_error says.",
+                                             "on_error deny uses the protocol's blocking probability.")
+            lines.append(trouble % (ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
+                                    time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest))))
     gone = store.retired_by_person(org)
     if gone:
         lines.append("Retired by the person (they no longer bind anyone here; do not propose them again as they were): "
                      + "; ".join("%s '%s' (%s)" % (ref, title, when[:10]) for ref, title, when in gone))
     pending = [p for p in org["protocols"].values() if p["status"] == "proposed" and member not in p["votes"]]
-    for p in pending:
+    for p in ([] if alpha.frozen() else pending):
         lines.append("Proposal awaiting your vote: %s '%s' by %s (%s)." % (p["id"], p["title"], p["author"], p["strength"])
                      + (" It runs a check program: read its code and examples with protocol op=list protocol_id=%s "
                         "before you vote, and say in your vote what you checked." % p["id"] if has_check(p) else ""))

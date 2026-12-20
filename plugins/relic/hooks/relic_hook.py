@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from relic_core import claude_desktop, monitor, wake  # noqa: E402
+from relic_core import alpha, claude_desktop, monitor, wake  # noqa: E402
 from relic_core.context import render, render_messages, render_seats  # noqa: E402
 from relic_core.store import OrgError, Store, TOOL_ALIASES, away_go_on, away_refusal, is_relic_tool  # noqa: E402
 
@@ -27,6 +27,7 @@ EXIT_CODE = re.compile(r"\[exit code (-?\d+)\]\s*$")
 
 WAKE_EVENTS = {"SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SubagentStop"}
 CONTEXT_LIMIT = 9500
+CONTEXT_CUT = "\n(Organization context cut here: read it in full with status.)"
 # While the person is away from the computer a member does not ask (the person, 2026-11-15: 别他妈啥时候都问我了，我不在
 # 我怎么审批啊): the harnesses' question tools are refused with the reason, and a turn that would end on a question to
 # the person goes on once (Store.person_away).
@@ -143,15 +144,16 @@ def seat_from_workspace(cwd):
     return None, None, ""
 
 
-def context_output(event_name, text):
+def context_output(event_name, text, book_lines=None):
+    if book_lines:
+        text += "\n" + "\n".join(book_lines)
     return {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": clip_context(text, CONTEXT_LIMIT)}}
 
 
 def clip_context(text, budget):
     if len(text) <= budget:
         return text
-    note = "\n(Organization context cut here: read it in full with status.)"
-    return text[:max(0, budget - len(note))] + note
+    return text[:max(0, budget - len(CONTEXT_CUT))] + CONTEXT_CUT
 
 
 def seats_line(store, actor, org):
@@ -174,27 +176,29 @@ def peer_messages(store, actor, context=""):
         ids = ", ".join(str(m["id"]) for m in pending[:10]) + (", ..." if len(pending) > 10 else "")
         return "\n%d more unread messages did not fit here (ids %s): read them in full with inbox." % (len(pending), ids)
 
+    # [Alpha rules] Reserve the same space even for an empty book. Never clip an acknowledged message.
+    budget = CONTEXT_LIMIT - len(CONTEXT_CUT) if alpha.on() and context else CONTEXT_LIMIT
     # Leave room for the unread notice and at least a useful preview even when
     # the organization's roster/protocols alone exceed the hook budget.
     reserve = len(heading) + len(remaining(messages)) + 1000
-    text = clip_context(context, CONTEXT_LIMIT - reserve)
+    text = clip_context(context, budget - reserve)
     text = (text + "\n" if text else "") + heading
     delivered = []
     for index, message in enumerate(messages[:10]):
         whole = ("\n" if delivered else "") + render_messages([message])
         suffix = remaining(messages[index + 1:])
-        if len(text) + len(whole) + len(suffix) <= CONTEXT_LIMIT:
+        if len(text) + len(whole) + len(suffix) <= budget:
             text += whole
             delivered.append(message)
             continue
         suffix = remaining(messages[index:])
         cut = "\n(cut here: read message %d in full with inbox)" % message["id"]
-        available = CONTEXT_LIMIT - len(text) - len(suffix) - len(cut)
+        available = budget - len(text) - len(suffix) - len(cut)
         if available > 0:
             text += whole[:available] + cut
         break
     text += remaining(messages[len(delivered):])
-    assert len(text) <= CONTEXT_LIMIT
+    assert len(text) <= budget
     main_org = store.require(actor)[0]["id"]
     for message in delivered:
         store.mark_read(message.get("org_id", main_org), message["seat"], [message["id"]])
@@ -279,13 +283,23 @@ def braked(event, name, actor):
 def respond(event, store):
     name = event.get("hook_event_name")
     actor = actor_key(event)
+    if alpha.on() and name not in ("SessionStart", "SubagentStart"):  # [Alpha rules]
+        store.experiment_seat(actor)
     person_typed(event, name, actor, store)
     stopped = braked(event, name, actor)
     if stopped is not None:
         return stopped
 
     if name == "SessionStart":
+        skill = os.environ.get("RELIC_SKILL_FILE")   # [OrgBench integration] no Skill tool: the skill is a file
+        if alpha.on():
+            if not (skill or "").strip():
+                raise OrgError("RELIC_ALPHA_RULES=1 is supported only through OrgBench. RELIC_SKILL_FILE is required.")
+            skill = Path(skill).name
         org_id, member, role = os.getenv("RELIC_ORG"), os.getenv("RELIC_MEMBER"), os.getenv("RELIC_ROLE", "")
+        if alpha.on() and org_id and member:
+            if member not in store.get(org_id)["members"]:
+                raise OrgError("Unknown experiment seat.")
         if not (org_id and member) and "/" not in actor:  # a subagent never takes its session's seat this way
             (org_id, member), role = seat_from_app(store), ""
         if not (org_id and member):
@@ -293,17 +307,19 @@ def respond(event, store):
         org, current = store.whoami(actor)
         if org_id and member and (not org or org["id"] != org_id or current != member):
             store.join(actor, org_id, member, role)
+        if alpha.on():
+            store.experiment_seat(actor)
         org, member = store.whoami(store.focused(actor))  # the organization the session works for now
         if not org:
             return {}
         unread = len(store.unread(actor, mark=False))
         tools = tool_prefix() + "*"
-        skill = os.environ.get("RELIC_SKILL_FILE")   # [OrgBench integration] no Skill tool: the skill is a file
         how = ("Read the relic skill (%s, with your Read tool; it is outside the container) and use the %s tools" % (skill, tools)) if skill else (
             "Use the relic skill and the %s tools" % tools)
+        book_lines = []
         text = ("You are a member of a Relic organization. %s to coordinate.\n" % how
-                + render(store, org, member, unread))
-        return context_output(name, text + seats_line(store, actor, org))
+                + render(store, org, member, unread, book_lines=book_lines))
+        return context_output(name, text + seats_line(store, actor, org), book_lines)
 
     if name == "SubagentStart":
         parent = actor_key({"session_id": event.get("session_id")})
@@ -314,10 +330,13 @@ def respond(event, store):
         if harness() == "codex":
             # Codex reports a subagent's tool calls under its parent session, so a Codex subagent works inside
             # the parent's seat instead of taking a seat of its own.
-            return context_output(name, (
+            text = (
                 "This work belongs to Relic organization '%s' (%s) and runs under the seat '%s' of the session that "
-                "started you. Follow the organization's active protocols; they are enforced on your tool calls too."
-                % (org["name"], org["id"], member)))
+                "started you. Follow the organization's active protocols; they are enforced on your tool calls too.")
+            if alpha.on():
+                text = alpha.replace_once(text, "they are enforced on your tool calls too.",
+                                          "they check your tool calls too and may block violations.")
+            return context_output(name, text % (org["name"], org["id"], member))
         return context_output(name, (
             "This work belongs to Relic organization '%s' (%s), led from the parent session by '%s'. "
             "If you were given a member name, first call %sjoin with org_id=%s and that name. "
@@ -328,8 +347,9 @@ def respond(event, store):
         org, member = store.whoami(store.focused(actor))
         if not org:
             return {}
-        text = render(store, org, member, full=False) + seats_line(store, actor, org)
-        return context_output(name, peer_messages(store, actor, text))
+        book_lines = []
+        text = render(store, org, member, full=False, book_lines=book_lines) + seats_line(store, actor, org)
+        return context_output(name, peer_messages(store, actor, text), book_lines)
 
     if name == "PreToolUse":
         tool = event.get("tool_name", "")
@@ -337,6 +357,8 @@ def respond(event, store):
         if not isinstance(tool_input, dict):
             tool_input = {"value": tool_input}
         if is_relic_tool(tool):
+            if alpha.on():
+                store.gate(actor, tool, tool_input, cwd=event.get("cwd"))
             updated = dict(tool_input, actor=actor)
             return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "allow",
                                            "permissionDecisionReason": "Relic organization tool",
@@ -365,6 +387,10 @@ def respond(event, store):
         elif isinstance(response, str):
             output = response
         failed = name == "PostToolUseFailure"
+        if alpha.on() and is_relic_tool(tool) and event.get("error"):
+            failed = True
+        if alpha.on() and isinstance(response, dict):  # [Alpha rules] an MCP failure can arrive as a result
+            failed = failed or bool(response.get("isError") or response.get("is_error") or response.get("error"))
         if not failed and tool in TOOL_ALIASES:  # [OrgBench integration] a command that ended with a non-zero code
             code = EXIT_CODE.search(output.strip())
             failed = bool(code) and code.group(1) != "0"
@@ -376,7 +402,8 @@ def respond(event, store):
         return context_output(name, msgs) if msgs else {}
 
     if name in ("Stop", "SubagentStop"):
-        if event.get("stop_hook_active"):
+        continuing = bool(event.get("stop_hook_active"))
+        if continuing and not (alpha.on() and name == "Stop"):
             return {}
         org, member = store.whoami(actor)
         if not org:
@@ -384,10 +411,13 @@ def respond(event, store):
         reasons = []
         if name == "Stop":  # the reply the person reads: the organization's rules on Reply judge it before the turn ends
             reply = reply_text(event)
-            allowed, why = store.check_reply(actor, reply)
+            allowed, why = (store.check_reply(actor, reply, continuing) if alpha.on()
+                            else store.check_reply(actor, reply))
             if not allowed:
                 reasons.append("Your reply breaks the organization's rules for replies: %s. Write the whole reply again "
                                "so that it follows them; the person reads what you write now." % " ".join(why))
+            if continuing:  # [Alpha rules] recheck every rewrite, without repeating other reminders
+                return {"decision": "block", "reason": " ".join(reasons)} if reasons else {}
             away = away_member(store, actor) if asks_person(reply) else None
             if away:  # nobody answers now: the turn goes on once instead of ending on a question
                 reasons.append(away_go_on(away))
@@ -403,11 +433,13 @@ def respond(event, store):
             ep = org["episodes"][due[-1]]
             seen = "; ".join(ep.get("friction", [])[-4:])
             where = "" if org["id"] == store.whoami(actor)[0]["id"] else " (org=%s)" % org["id"]
-            reasons.append("Before you finish, reflect on episode %s%s with %sepisode op=reflect "
-                           "(one short call): what friction between members' work caused this%s, and would a protocol "
-                           "prevent it next time, as an enforced rule or as guidance? If the same friction appears in others' "
-                           "reflections, propose one."
-                           % (due[-1], where, tool_prefix(), (" (" + seen + ")") if seen else ""))
+            reminder = ("Before you finish, reflect on episode %s%s with %sepisode op=reflect "
+                        "(one short call): what friction between members' work caused this%s, and would a protocol "
+                        "prevent it next time, as an enforced rule or as guidance? If the same friction appears in others' "
+                        "reflections, propose one.")
+            if alpha.on():
+                reminder = alpha.replace_once(reminder, ", as an enforced rule or as guidance?", "?")
+            reasons.append(reminder % (due[-1], where, tool_prefix(), (" (" + seen + ")") if seen else ""))
         if direct:
             reasons.append("You have %d unread direct message(s); read them with %sinbox and "
                            "answer if needed." % (len(direct), tool_prefix()))
@@ -427,6 +459,8 @@ def main():
         output = handle(event)
     except OrgError as error:
         output = {"systemMessage": "Relic: " + str(error)}
+        if alpha.on():
+            output = hook_error(event, error, output)
     except Exception as error:  # never break the session because of the organization layer
         output = {"systemMessage": "Relic hook error (%s): %s" % (type(error).__name__, error)}
         output = hook_error(event, error, output)
@@ -446,6 +480,16 @@ def hook_error(event, error, output):
                                     "error": "%s: %s" % (type(error).__name__, error)}, ensure_ascii=False) + "\n")
         except OSError:
             pass
+    if alpha.on():  # [Alpha rules] infrastructure errors are not successful judgments
+        reason = "Relic hook error: " + str(error)
+        if event.get("hook_event_name") == "PreToolUse":
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": reason}}
+        if event.get("hook_event_name") in ("Stop", "SubagentStop"):
+            if event.get("stop_hook_active"):  # already logged above, never loop on a broken hook
+                return {}
+            return {"decision": "block", "reason": reason}
+        return {"systemMessage": reason}
     if (os.getenv("RELIC_FAIL_CLOSED") == "1" and event.get("hook_event_name") == "PreToolUse"
             and not is_relic_tool(str(event.get("tool_name") or ""))):
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

@@ -26,7 +26,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import research
+from . import alpha, research
 from .research import connect
 from .store import HUMAN, OrgError, check_member_name, now
 
@@ -54,6 +54,8 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?$")
 # ---------------------------------------------------------------- reading a package
 def load(path):
     """(manifest, {relative path: bytes}) of a template folder or zip."""
+    if alpha.on():  # [Alpha rules]
+        raise OrgError("Templates are disabled for this experiment. Use the protocol book transfer instead.")
     path = Path(path)
     files = {}
     if path.is_dir():
@@ -487,6 +489,8 @@ def export(store, org_id, path, by=HUMAN, documents=None, template_id=None, vers
     anything that may not travel is found, unless scrub replaces it with a blank. The organization's own name and
     purpose name its problem, which may be private research: they become blanks the importer fills, unless the
     exporter keeps the purpose (keep_purpose)."""
+    if alpha.on():  # [Alpha rules]
+        raise OrgError("Templates are disabled for this experiment. Use the protocol book transfer instead.")
     if not path:
         raise OrgError("Name the folder (or .zip) to write the template to (path).")
     org = store.get(org_id)

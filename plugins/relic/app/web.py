@@ -18,7 +18,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from relic_core import __version__, codex_trust, i18n, monitor, platform_support, runner, slack, usage, wake
+from relic_core import __version__, alpha, codex_trust, i18n, monitor, platform_support, runner, slack, usage, wake
 from relic_core import research, research_budget, research_calls, research_report, research_verify, template
 from relic_core.sessions import actor_for, all_sessions
 from relic_core.store import OrgError, Store, data_home, person_language
@@ -191,6 +191,8 @@ def _antigravity_sessions():
 
 class App:
     def __init__(self, port=DEFAULT_PORT, store=None):
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("The Relic App is disabled for this single-organization experiment.")
         self.store = store or Store()
         self.bus = Bus()
         self.hub = hubs.Hub(publish=self.bus.publish, store=self.store)

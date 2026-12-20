@@ -344,9 +344,20 @@ def run(code, call, timeout=None):
     return verdict(reply["result"])
 
 
-def run_many(jobs, timeout=None):
+def run_many(jobs, timeout=None, *, deadline=None):
     """run() for each (code, call), side by side: several programs take about as long as the slowest one."""
     jobs = list(jobs)
+    if deadline is not None and jobs:  # [Alpha rules] queued programs share the same wall-clock budget
+        def bounded(job):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return {"error": "timeout", "detail": "total check budget exhausted"}
+            try:
+                return run(job[0], job[1], min(TIMEOUT, left))
+            except Exception as error:
+                return {"error": "unavailable", "detail": str(error)}
+        with ThreadPoolExecutor(max_workers=min(PARALLEL, len(jobs))) as pool:
+            return list(pool.map(bounded, jobs))
     if len(jobs) < 2:
         return [run(code, call, timeout) for code, call in jobs]
     with ThreadPoolExecutor(max_workers=min(PARALLEL, len(jobs))) as pool:
