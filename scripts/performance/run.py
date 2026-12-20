@@ -235,6 +235,7 @@ def action_plan(fixture):
     add("group", org=fixture["orgs"][0]["id"])
     for name in ("settings", "about", "neworg", "member", "tasks", "protocols", "overview", "monitor", "research"):
         add("dialog", name=name)
+    add("dialog", name="chart", orgs=len(fixture["orgs"]))  # every organization of the fixture is a card
     for width, height in ((1440, 900), (1180, 800), (1024, 700), (960, 640), (1440, 900)):
         add("resize", width=width, height=height)
     for org in fixture["orgs"]:
@@ -259,6 +260,10 @@ def coverage_errors(receipt, manifest):
             # are left out by name, and every row the window lists was drawn.
             if int(observed.get("monitor_others_hidden") or 0) < 1 or int(observed.get("monitor_items") or 0) < 1:
                 errors.append(f"The monitor did not show the synthetic sessions: {observed}")
+        elif expected["kind"] == "dialog" and expected.get("name") == "chart":
+            # Every organization of the fixture is a card of the chart.
+            if int(observed.get("chart_cards") or 0) < int(expected.get("orgs") or 1):
+                errors.append(f"The organization chart did not draw its cards: {observed}")
     if manifest.get("phase", "monkey") == "monkey":
         if float(receipt.get("random_seconds") or 0) < manifest["seconds"]:
             errors.append("The seeded monkey phase did not run for the full requested duration")

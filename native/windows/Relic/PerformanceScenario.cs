@@ -812,7 +812,7 @@ public sealed partial class MainWindow
                 case "dialog":
                     var dialog = step.Text("name") switch { "settings" => Settings(), "about" => SettingsScreen("about"),
                         "neworg" => CreateOrg(), "member" => AddMember(), "tasks" => Details("tasks"),
-                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(), "monitor" => OpenMonitor(), "research" => OpenResearch(),
+                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(), "monitor" => OpenMonitor(), "research" => OpenResearch(), "chart" => ShowChart(),
                         _ => throw new InvalidOperationException("Unknown dialog") };
                     // Preparation can include several HTTP requests. Waiting on
                     // the dialog task before it has opened instead waits for a
@@ -841,6 +841,15 @@ public sealed partial class MainWindow
                         record["monitor_items"] = monitorShown.Count;
                         record["monitor_others"] = monitorData.Rows("others").Count;
                         record["monitor_others_hidden"] = (int)Num(monitorData["others_hidden"], "count");
+                    }
+                    if (step.Text("name") == "chart")
+                    {
+                        // The chart lays itself out for the window (2026-12-14: fit one screen, else grow downwards)
+                        // and draws every organization as a card once its viewport has a size.
+                        var drawing = Stopwatch.StartNew(); // ShowChart set chartCardsDrawn to 0 before it drew
+                        while (chartCardsDrawn == 0 && drawing.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(20);
+                        await Task.Delay(TimeSpan.FromSeconds(1));
+                        record["chart_cards"] = chartCardsDrawn; record["chart_scale"] = Math.Round(chartViewScale, 3);
                     }
                     await PerformanceYield(); presented.Hide();
                     await dialog.WaitAsync(TimeSpan.FromSeconds(10)); break;
