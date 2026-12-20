@@ -846,7 +846,7 @@ public sealed partial class MainWindow
                     {
                         // The chart lays itself out for the window (2026-12-14: fit one screen, else grow downwards)
                         // and draws every organization as a card once its viewport has a size.
-                        chartCardsDrawn = 0; var drawing = Stopwatch.StartNew();
+                        var drawing = Stopwatch.StartNew(); // ShowChart set chartCardsDrawn to 0 before it drew
                         while (chartCardsDrawn == 0 && drawing.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(20);
                         await Task.Delay(TimeSpan.FromSeconds(1));
                         record["chart_cards"] = chartCardsDrawn; record["chart_scale"] = Math.Round(chartViewScale, 3);

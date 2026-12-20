@@ -35,6 +35,7 @@ public sealed partial class MainWindow
 
     private async Task ShowChart(string focus = "")
     {
+        chartCardsDrawn = 0; // counted again by this chart's first draw, which can come before its dialog reports Opened
         JsonNode data;
         try { data = await api!.Get("/api/orgchart"); }
         catch (Exception ex) { Note(T("chart.load_failed", ("error", ex.Message))); return; }
