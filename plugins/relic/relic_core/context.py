@@ -2,10 +2,12 @@
 import json
 import time
 
-from .store import REPLY, WAY_PAST, away_note, has_check, language_name, leaders, leads
+from .store import (REPLY, WAY_PAST, away_note, has_check, is_relic_tool, language_name, leaders, leads,
+                    relic_only)
 
 RECENT_TROUBLE = 24 * 3600  # a check program's failures are mentioned for a day after the latest one
 DOCUMENTS_ABOVE = 15  # document names of each organization above in a member's context, the most recently written first
+PENDING_SHOWN = 8  # proposals awaiting a member's vote that its context names
 
 
 def task_state(task):
@@ -58,7 +60,17 @@ def _stops_calls(protocol):
     return protocol.get("strength") == "strong" and any(r.get("tools") != [REPLY] for r in protocol.get("rules") or [])
 
 
+def _relic_only(patterns):
+    return bool(patterns) and all(is_relic_tool(t) or relic_only(t) for t in patterns)
+
+
 def _rule_text(rule):
+    """A rule in a few words. One written before Relic refused rules on its own tools says that it is not enforced."""
+    if _relic_only(rule.get("tools")):
+        return "%s (never enforced: Relic does not run rules on its own tools)" % "/".join(rule["tools"])
+    if rule.get("effect") == "require_before" and _relic_only((rule.get("before") or {}).get("tools")):
+        return "%s requires %s (not enforced: Relic does not count calls of its own tools, so it could never be met)" % (
+            "/".join(rule["tools"]), "/".join(rule["before"]["tools"]))
     who = ""
     if rule.get("roles"):
         who += " for roles " + "/".join(rule["roles"])
@@ -111,185 +123,309 @@ def _governance(org):
             else "leader-led (leader: %s)" % heads[0])
 
 
-def render(store, org, member, unread_count=None, full=True):
+SHORTENED = ("(This context is shortened to fit: protocol op=list protocol_id=<P#> gives a protocol in full, protocol "
+             "op=list lists them all, and status shows the rest.)")
+READ_IN_FULL = " ... (in full: protocol op=list protocol_id=%s)"
+ROSTER_NAMES = 60  # members named in a shortened context; status lists them all
+MIN_BODY = 60  # a protocol shortened to fit keeps at least this much of its text, or only its title
+
+
+def render(store, org, member, unread_count=None, full=True, budget=None):
+    """A member's organization context. With budget (characters) it fits in that many, and nothing is cut off at its
+    end: the lines that say who the member is, how to work here and what waits on it stay whole; what status shows
+    anyway (others' tasks, documents, notes) goes first; then every protocol keeps its title and as much of its text as
+    there is room for, with where to read the rest (the person, 2026-12-20: a long list of rules pushed the task
+    descriptions and private messages out of members' context, and cut the general instructions too)."""
+    lines = _lines(store, org, member, unread_count, full)
+    if budget is None:
+        return "\n".join(line["text"] for line in lines)
+    return _fit(lines, budget)
+
+
+def _line(text, kind="core", **more):
+    return dict(more, kind=kind, text=text)
+
+
+def _protocol_line(ref, head, body, strong):
+    """A protocol in the context: head (id, version, kind and title) is always shown, body (its rules or its trigger
+    and guidance) as far as there is room."""
+    return _line(head + body, "protocol", head=head, body=body, ref=ref, strong=strong)
+
+
+def _clipped(line, cap):
+    if len(line["body"]) <= cap:
+        return line["text"]
+    return line["head"] + line["body"][:cap].rstrip() + READ_IN_FULL % line["ref"]
+
+
+def _title(line):
+    return line["head"].rstrip(":")
+
+
+def _fit_protocols(protocols, room):
+    """{index: text} for the protocols that fit in room characters (each line with its newline): all of them in full;
+    else all with their longest texts shortened to one length, while that leaves MIN_BODY characters of each; else
+    the titles, with the texts no longer than MIN_BODY; else as many titles as fit, strong protocols first (they stop
+    calls)."""
+    def cost(texts):
+        return sum(len(t) + 1 for t in texts)
+
+    if cost(line["text"] for line in protocols) <= room:
+        return {i: line["text"] for i, line in enumerate(protocols)}
+    low, high = MIN_BODY, max(len(line["body"]) for line in protocols)
+    if cost(_clipped(line, low) for line in protocols) <= room:
+        while low < high:  # the longest body length that fits
+            cap = (low + high + 1) // 2
+            if cost(_clipped(line, cap) for line in protocols) <= room:
+                low = cap
+            else:
+                high = cap - 1
+        return {i: _clipped(line, low) for i, line in enumerate(protocols)}
+    titles = [line["text"] if len(line["body"]) <= MIN_BODY else _title(line) for line in protocols]
+    if cost(titles) <= room:
+        return dict(enumerate(titles))
+    chosen, used = {}, 0
+    for i in sorted(range(len(protocols)), key=lambda i: (not protocols[i]["strong"], i)):
+        title = _title(protocols[i])
+        if used + len(title) + 1 <= room:
+            chosen[i], used = title, used + len(title) + 1
+    return chosen
+
+
+def _fit(lines, budget):
+    whole = "\n".join(line["text"] for line in lines)
+    if len(whole) <= budget:
+        return whole
+    for rank in sorted({line["drop"] for line in lines if line["kind"] == "extra"}):  # what status shows, least needed first
+        kept = [line["text"] for line in lines if not (line["kind"] == "extra" and line["drop"] <= rank)]
+        text = "\n".join(kept + [SHORTENED])
+        if len(text) <= budget:
+            return text
+    lines = [line for line in lines if line["kind"] != "extra"]
+    protocols = [line for line in lines if line["kind"] == "protocol"]
+    for short in (False, True):  # with every member named and described, then with names only
+        rest = [line["short"] if short and line.get("short") else line["text"] for line in lines
+                if line["kind"] != "protocol"]
+        more = ("(%d more protocols in effect here are not listed for lack of room: protocol op=list lists them.)"
+                % len(protocols))
+        room = budget - sum(len(t) + 1 for t in rest) - len(SHORTENED) - len(more) - 1
+        chosen = _fit_protocols(protocols, room) if protocols else {}
+        if len(chosen) == len(protocols) or short:
+            break
+    out, index = [], 0
+    for line in lines:
+        if line["kind"] == "protocol":
+            if index in chosen:
+                out.append(chosen[index])
+            index += 1
+        else:
+            out.append(line["short"] if short and line.get("short") else line["text"])
+    if len(chosen) < len(protocols):
+        out.append("(%d more protocols in effect here are not listed for lack of room: protocol op=list lists "
+                   "them.)" % (len(protocols) - len(chosen)))
+    out.append(SHORTENED)
+    text = "\n".join(out)
+    return text if len(text) <= budget else text[:max(0, budget - len(SHORTENED) - 1)] + "\n" + SHORTENED
+
+
+def _lines(store, org, member, unread_count, full):
     seat = org["members"][member]
-    lines = ["Relic organization '%s' (%s). You are member '%s'%s." % (
-        org["name"], org["id"], member, (" with role '%s'" % seat["role"]) if seat.get("role") else "")]
+    lines = [_line("Relic organization '%s' (%s). You are member '%s'%s." % (
+        org["name"], org["id"], member, (" with role '%s'" % seat["role"]) if seat.get("role") else ""))]
+
+    def add(text, kind="core", **more):
+        lines.append(_line(text, kind, **more))
+
     if org.get("purpose"):
-        lines.append("Purpose: " + org["purpose"])
+        add("Purpose: " + org["purpose"])
     gov = _governance(org)
     roster = ", ".join("%s%s(%s)" % (m, ("[%s]" % s["role"]) if s.get("role") else "", s.get("harness", "claude-code"))
                        for m, s in org["members"].items())
-    lines.append("Governance: %s. Members (harness in parentheses): %s." % (gov, roster))
-    lines.append("The person reads %s; write task titles, task reports and anything addressed to the person in that "
-                 "language." % language_name())
+    names = list(org["members"])
+    short = ", ".join(names[:ROSTER_NAMES]) + (" and %d more (status lists them)" % (len(names) - ROSTER_NAMES)
+                                               if len(names) > ROSTER_NAMES else "")
+    add("Governance: %s. Members (harness in parentheses): %s." % (gov, roster), "roster",
+        short="Governance: %s. Members: %s." % (gov, short))
+    add("The person reads %s; write task titles, task reports and anything addressed to the person in that "
+        "language." % language_name())
     try:
         away = away_note(store.person_away()).strip()
     except Exception:  # not knowing whether the person is around never breaks the context
         away = ""
     if away:
-        lines.append(away)
+        add(away)
     above = store.ancestors(org)
     documents_above = _documents_above(above) if full else ""
     if org.get("auto_wake", True):
-        lines.append("Auto-wake is on: a member you message gets a turn in its own session automatically when that seat "
-                     "has a configured session and is idle; others read it at their next tool call. The message's "
-                     "result names the recipients nothing wakes, and why (not_woken).")
+        add("Auto-wake is on: a member you message gets a turn in its own session automatically when that seat "
+            "has a configured session and is idle; others read it at their next tool call. The message's "
+            "result names the recipients nothing wakes, and why (not_woken).")
         if not seat.get("auto_wake", True) and not seat.get("pause"):  # pause_lines tells of a pause
-            lines.append("Your own seat's auto-wake is off%s: messages to you wait for your next turn."
-                         % _off_text(store.switched_off(org, member)))
+            add("Your own seat's auto-wake is off%s: messages to you wait for your next turn."
+                % _off_text(store.switched_off(org, member)))
     elif not org.get("pause"):
-        lines.append("Auto-wake is off in this organization%s: a message to a member here starts no turn; its recipient "
-                     "reads it at its next tool call or its next turn of its own. If an answer is needed soon, tell "
-                     "the person that auto-wake is off here." % _off_text(store.switched_off(org)))
+        add("Auto-wake is off in this organization%s: a message to a member here starts no turn; its recipient "
+            "reads it at its next tool call or its next turn of its own. If an answer is needed soon, tell "
+            "the person that auto-wake is off here." % _off_text(store.switched_off(org)))
     keep = _drive_line(org, member, above)
     if keep:
-        lines.append(keep)
+        add(keep)
     slack_line = _slack_note(store, org)
     if slack_line:
-        lines.append(slack_line)
+        add(slack_line)
     if len({s.get("harness", "claude-code") for s in org["members"].values()}) > 1:
-        lines.append("Members run on different harnesses (Claude Code, Codex). Protocol rules use one tool vocabulary for "
-                     "everyone: Bash for shell commands, Edit/Write for file changes (Codex apply_patch counts as Edit), "
-                     "Read for reads.")
+        add("Members run on different harnesses (Claude Code, Codex). Protocol rules use one tool vocabulary for "
+            "everyone: Bash for shell commands, Edit/Write for file changes (Codex apply_patch counts as Edit), "
+            "Read for reads.")
     if org.get("kind") == "subgroup":
-        lines.append("This is a subgroup, made for one piece of work under %s; it inherits that organization's "
-                     "protocols. Its leader closes it with group op=close when the work is done."
-                     % _org_name(store, org.get("parent")))
+        add("This is a subgroup, made for one piece of work under %s; it inherits that organization's "
+            "protocols. Its leader closes it with group op=close when the work is done."
+            % _org_name(store, org.get("parent")))
     if org.get("cabinet"):
-        lines.append("This organization is the cabinet (secretariat); its %s the secretary-general, who "
-                     "approves changes to the formal organizations (group op=approve | deny). The leaders of the "
-                     "formal organizations right below it hold a seat here; organizations further down report to "
-                     "them first."
-                     % ("leaders (%s, of the same rank) are" % ", ".join(leaders(org)) if len(leaders(org)) > 1
-                        else "leader is"))
+        add("This organization is the cabinet (secretariat); its %s the secretary-general, who "
+            "approves changes to the formal organizations (group op=approve | deny). The leaders of the "
+            "formal organizations right below it hold a seat here; organizations further down report to "
+            "them first."
+            % ("leaders (%s, of the same rank) are" % ", ".join(leaders(org)) if len(leaders(org)) > 1
+               else "leader is"))
         if leads(org, member):
             for r in [r for r in (org.get("requests") or {}).values() if r["status"] == "pending"][:8]:
-                lines.append("Approval request %s from %s: %s.%s Your call: group op=approve or op=deny, request_id=%s."
-                             % (r["id"], _requester(r), store.request_text(r),
-                                (" Reason: " + r["reason"][:200]) if r.get("reason") else "", r["id"]))
+                add("Approval request %s from %s: %s.%s Your call: group op=approve or op=deny, request_id=%s."
+                    % (r["id"], _requester(r), store.request_text(r),
+                       (" Reason: " + r["reason"][:200]) if r.get("reason") else "", r["id"]))
     seat_office = seat.get("ex_officio")
     if seat_office:
-        lines.append("You hold this seat ex officio, as the leader of %s." % _org_name(store, seat_office.get("org")))
+        add("You hold this seat ex officio, as the leader of %s." % _org_name(store, seat_office.get("org")))
     if above:
-        lines.append("Above this organization: %s. Their members can see it, assign its tasks and issue protocols "
-                     "that take effect here directly. You report to the organization right above yours, %s, with "
-                     "message (org=%s, to=[member]): its members carry what matters further up, and the ones above "
-                     "them ask it when they need something. Write past it only when it cannot wait or the person "
-                     "asked for it (2026-11-15, the person: 越级可以发，但是它的第一选择应该是只发给直属上级). You can "
-                     "read every organization above: status (org=<id>) shows one "
-                     "read-only and work op=doc_read (org=<id>, key=...) reads its documents; the rest of their work "
-                     "belongs to them." % (", ".join("%s (%s)" % (a["name"], a["id"]) for a in above), above[0]["name"],
-                                           above[0]["id"]))
+        add("Above this organization: %s. Their members can see it, assign its tasks and issue protocols "
+            "that take effect here directly. You report to the organization right above yours, %s, with "
+            "message (org=%s, to=[member]): its members carry what matters further up, and the ones above "
+            "them ask it when they need something. Write past it only when it cannot wait or the person "
+            "asked for it (2026-11-15, the person: 越级可以发，但是它的第一选择应该是只发给直属上级). You can "
+            "read every organization above: status (org=<id>) shows one "
+            "read-only and work op=doc_read (org=<id>, key=...) reads its documents; the rest of their work "
+            "belongs to them." % (", ".join("%s (%s)" % (a["name"], a["id"]) for a in above), above[0]["name"],
+                                  above[0]["id"]))
     below = store.descendants(org["id"])
     if below:
-        lines.append("Below this organization: %s. As a member you can act there with the org argument: status (see "
-                     "it), message (first to the organizations right below yours, whose members pass it on; further "
-                     "down only when it cannot wait), work op=task (assign or update its tasks; doc_read reads its "
-                     "documents) and protocol op=propose (a protocol that takes effect there directly). protocol "
-                     "inherit=true makes a protocol bind every organization below the one it belongs to. Their members "
-                     "read this organization's documents and status too (read-only), so what they should keep knowing "
-                     "(run settings, working practices) can be a document instead of a protocol."
-                     % ", ".join("%s (%s)" % (b["name"], b["id"]) for b in below))
+        add("Below this organization: %s. As a member you can act there with the org argument: status (see "
+            "it), message (first to the organizations right below yours, whose members pass it on; further "
+            "down only when it cannot wait), work op=task (assign or update its tasks; doc_read reads its "
+            "documents) and protocol op=propose (a protocol that takes effect there directly). protocol "
+            "inherit=true makes a protocol bind every organization below the one it belongs to. Their members "
+            "read this organization's documents and status too (read-only), so what they should keep knowing "
+            "(run settings, working practices) can be a document instead of a protocol."
+            % ", ".join("%s (%s)" % (b["name"], b["id"]) for b in below))
     chats = [m for m, s in org["members"].items() if s.get("harness") in ("chatgpt", "claude-chat")]
     if chats:
-        lines.append("Chat members (%s) discuss and have no files or commands. A chatgpt member gets the full text of "
-                     "messages written to it in its ChatGPT chat; the ChatGPT app keeps its replies from plugins, so the "
-                     "person forwards each one in the Relic App and it comes back as its message. A claude-chat "
-                     "member reads its messages with inbox when it is working." % ", ".join(chats))
+        add("Chat members (%s) discuss and have no files or commands. A chatgpt member gets the full text of "
+            "messages written to it in its ChatGPT chat; the ChatGPT app keeps its replies from plugins, so the "
+            "person forwards each one in the Relic App and it comes back as its message. A claude-chat "
+            "member reads its messages with inbox when it is working." % ", ".join(chats))
     active = [p for p in org["protocols"].values() if p["status"] == "active"]
     if active:
-        lines.append("Active protocols (organization-owned; they outlive any one member):")
+        add("Active protocols (organization-owned; they outlive any one member):")
         for p in active:
             source = ", issued by %s" % p["issued_by"]["name"] if p.get("issued_by") else ""
             if p["strength"] == "weak":
-                lines.append("- %s v%d [weak%s] %s. When: %s. Guidance: %s" % (p["id"], p["version"], source, p["title"], p["trigger"], p["guidance"]))
+                lines.append(_protocol_line(p["id"], "- %s v%d [weak%s] %s." % (p["id"], p["version"], source,
+                                                                                p["title"]),
+                                            " When: %s. Guidance: %s" % (p["trigger"], p["guidance"]), False))
             else:
-                lines.append("- %s v%d [strong, enforced%s] %s: %s" % (p["id"], p["version"], source, p["title"],
-                                                                      "; ".join(_rule_text(r) for r in p["rules"])))
-        lines.append("When one of these shaped your work, or you chose not to follow it, record it once with protocol "
-                     "op=use (followed, deviated or inapplicable). That is how the organization learns which protocols "
-                     "help and which to revise or retire.")
+                lines.append(_protocol_line(p["id"], "- %s v%d [strong, enforced%s] %s:" % (
+                    p["id"], p["version"], source, p["title"]), " " + "; ".join(_rule_text(r) for r in p["rules"]),
+                    True))
+        add("When one of these shaped your work, or you chose not to follow it, record it once with protocol "
+            "op=use (followed, deviated or inapplicable). That is how the organization learns which protocols "
+            "help and which to revise or retire.")
     lineage = store.inheritance(org)
     inherited = lineage["inherited"]
     if inherited:
-        lines.append("Protocols from the organizations above (they bind this organization too; record their use with "
-                     "protocol op=use org=<that organization's id>; this organization can override one with "
-                     "supersedes=<org id>/<P#> or stop it here with retire_target=<org id>/<P#>, by its own vote, "
-                     "unless it was issued from above):")
-        for above, p in inherited:
+        add("Protocols from the organizations above (they bind this organization too; record their use with "
+            "protocol op=use org=<that organization's id>; this organization can override one with "
+            "supersedes=<org id>/<P#> or stop it here with retire_target=<org id>/<P#>, by its own vote, "
+            "unless it was issued from above):")
+        for owner, p in inherited:
+            ref = "%s/%s" % (owner["id"], p["id"])
             if p["strength"] == "weak":
-                lines.append("- %s/%s v%d [weak, from %s] %s. When: %s. Guidance: %s" % (
-                    above["id"], p["id"], p["version"], above["name"], p["title"], p["trigger"], p["guidance"]))
+                lines.append(_protocol_line(ref, "- %s v%d [weak, from %s] %s." % (ref, p["version"], owner["name"],
+                                                                                  p["title"]),
+                                            " When: %s. Guidance: %s" % (p["trigger"], p["guidance"]), False))
             else:
-                lines.append("- %s/%s v%d [strong, enforced, from %s] %s: %s" % (
-                    above["id"], p["id"], p["version"], above["name"], p["title"],
-                    "; ".join(_rule_text(r) for r in p["rules"])))
-    for above, p, level, by, how in lineage["replaced"]:
-        lines.append("- %s/%s '%s' of %s is %s by %s %s and does not bind here." % (
-            above["id"], p["id"], p["title"], above["name"], how, level["name"], by))
+                lines.append(_protocol_line(ref, "- %s v%d [strong, enforced, from %s] %s:" % (
+                    ref, p["version"], owner["name"], p["title"]), " " + "; ".join(_rule_text(r) for r in p["rules"]),
+                    True))
+    for owner, p, level, by, how in lineage["replaced"]:
+        add("- %s/%s '%s' of %s is %s by %s %s and does not bind here." % (
+            owner["id"], p["id"], p["title"], owner["name"], how, level["name"], by), "extra", drop=3)
     lock = store.protocol_lock(org)
     if lock:
-        lines.append(store.lock_text(lock))
+        add(store.lock_text(lock))
     if any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
-        lines.append(WAY_PAST)
-    lines += pause_lines(store, org, member)
+        add(WAY_PAST)
+    for text in pause_lines(store, org, member):
+        add(text)
     try:  # an organization with research results: where its memory is
         from .research import summary_line
         research_line = summary_line(store, org, member)
     except Exception:
         research_line = ""
     if research_line:
-        lines.append(research_line)
+        add(research_line, "extra", drop=4)
     for ref, title, kinds, latest in store.check_trouble(org):
         if time.time() - latest < RECENT_TROUBLE:
-            lines.append("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
-                         "blocked as its on_error says. %s" % (
-                             ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
-                             time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest)),
-                             "Protocols are locked: tell the person." if lock else
-                             "Propose a revision (supersedes) that fixes it."))
+            add("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
+                "blocked as its on_error says. %s" % (
+                    ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
+                    time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest)),
+                    "Protocols are locked: tell the person." if lock else
+                    "Propose a revision (supersedes) that fixes it."))
     gone = store.retired_by_person(org)
     if gone:
-        lines.append("Retired by the person (they no longer bind anyone here; do not propose them again as they were): "
-                     + "; ".join("%s '%s' (%s)" % (ref, title, when[:10]) for ref, title, when in gone))
+        add("Retired by the person (they no longer bind anyone here; do not propose them again as they were): "
+            + "; ".join("%s '%s' (%s)" % (ref, title, when[:10]) for ref, title, when in gone))
     pending = [p for p in org["protocols"].values() if p["status"] == "proposed" and member not in p["votes"]
                and not lock]   # a lock holds proposals as they are: nobody votes on them until it is lifted
-    for p in pending:
-        lines.append("Proposal awaiting your vote: %s '%s' by %s (%s)." % (p["id"], p["title"], p["author"], p["strength"])
-                     + (" It runs a check program: read its code and examples with protocol op=list protocol_id=%s "
-                        "before you vote, and say in your vote what you checked." % p["id"] if has_check(p) else ""))
+    for p in pending[:PENDING_SHOWN]:
+        add("Proposal awaiting your vote: %s '%s' by %s (%s)." % (p["id"], p["title"], p["author"], p["strength"])
+            + (" It runs a check program: read its code and examples with protocol op=list protocol_id=%s "
+               "before you vote, and say in your vote what you checked." % p["id"] if has_check(p) else ""))
+    if len(pending) > PENDING_SHOWN:
+        add("%d more proposals await your vote: protocol op=list lists them." % (len(pending) - PENDING_SHOWN))
     reviews = [r for r in org["reviews"].values()
                if r["status"] == "pending" and r["subject"] != member and r.get("kind", "review") == "review"]
     for r in reviews[:5]:
-        lines.append("Review requested: %s by %s for %s: %s%s" % (r["id"], r["subject"], r["tool"], r["summary"][:120],
-                                                                 (" (why: %s)" % r["why"][:160]) if r.get("why") else ""))
+        add("Review requested: %s by %s for %s: %s%s" % (r["id"], r["subject"], r["tool"], r["summary"][:120],
+                                                        (" (why: %s)" % r["why"][:160]) if r.get("why") else ""))
     asks = [r for r in org.get("trajectory_requests", {}).values() if r["approver"] == member and r["status"] == "pending"]
     for r in asks[:5]:
-        lines.append("Trajectory request %s: %s asks to read %s (reason: %s). Your call: trajectory op=answer." % (
+        add("Trajectory request %s: %s asks to read %s (reason: %s). Your call: trajectory op=answer." % (
             r["id"], r["requester"], "your session" if r["carrier"] == 0 else "carrier #%d of your seat" % r["carrier"],
             r["reason"][:120]))
     mine = [t for t in org["tasks"].values() if t["owner"] == member and t["status"] not in ("done", "dropped")]
     if mine:
-        lines.append("Your open tasks: " + "; ".join("%s %s (%s)" % (t["id"], t["title"], task_state(t)) for t in mine[:8]))
+        add("Your open tasks: " + "; ".join("%s %s (%s)" % (t["id"], t["title"], task_state(t)) for t in mine[:8]))
     others = [t for t in org["tasks"].values() if t["owner"] != member and t["status"] not in ("done", "dropped")]
     if others and full:
-        lines.append("Others' open tasks: " + "; ".join("%s %s -> %s (%s)" % (t["id"], t["title"], t["owner"], task_state(t)) for t in others[:10]))
+        add("Others' open tasks: " + "; ".join("%s %s -> %s (%s)" % (t["id"], t["title"], t["owner"], task_state(t))
+                                              for t in others[:10]), "extra", drop=5)
     if org["documents"] and full:
-        lines.append("Shared documents: " + ", ".join("%s(r%d)" % (k, v["revision"]) for k, v in org["documents"].items()))
+        add("Shared documents: " + ", ".join("%s(r%d)" % (k, v["revision"]) for k, v in org["documents"].items()),
+            "extra", drop=2)
     if documents_above:
-        lines.append(documents_above)
+        add(documents_above, "extra", drop=1)
     opened = [e for e in org["episodes"].values() if e["status"] == "open" and member in e["participants"]]
     if opened:
-        lines.append("Open episodes you take part in: " + "; ".join("%s %s (owner %s)" % (e["id"], e["title"], e["owner"]) for e in opened[:5]))
+        add("Open episodes you take part in: " + "; ".join("%s %s (owner %s)" % (e["id"], e["title"], e["owner"])
+                                                          for e in opened[:5]))
     due = store.reflection_due(org, member)
     if due:
-        lines.append("Reflection due on closed episodes: " + ", ".join(due))
+        add("Reflection due on closed episodes: " + ", ".join(due))
     if seat.get("notes") and full:
-        lines.append("Your private notes: " + " | ".join(seat["notes"][-5:]))
+        add("Your private notes: " + " | ".join(seat["notes"][-5:]), "extra", drop=6)
     if unread_count:
-        lines.append("You have %d unread message(s); call the inbox tool." % unread_count)
-    return "\n".join(lines)
+        add("You have %d unread message(s); call the inbox tool." % unread_count)
+    return lines
 
 
 def render_messages(messages):

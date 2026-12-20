@@ -11,19 +11,36 @@ decision=block on Stop). One script handles every registered event:
                          a rule on Reply
 Every event except PreToolUse also gives auto-wake a chance to start turns for seats with new messages (wake.py).
 """
+import hashlib
 import json
 import os
 import re
 import sys
+import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from relic_core import claude_desktop, monitor, wake  # noqa: E402
 from relic_core.context import render, render_messages, render_seats  # noqa: E402
-from relic_core.store import OrgError, Store, away_go_on, away_refusal, is_relic_tool  # noqa: E402
+from relic_core.store import (REPLY, OrgError, Store, away_go_on, away_refusal, canonical, data_home,  # noqa: E402
+                              is_relic_tool)
 
 WAKE_EVENTS = {"SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SubagentStop"}
+# What a hook may add to a turn: Claude Code keeps 10,000 characters of a hook's context. Within it the organization's
+# context is fitted to what is left (context.render with a budget), never cut at its end.
 CONTEXT_LIMIT = 9500
+MESSAGE_SHARE = 4500  # unread messages get at least this much of the context when they need it
+# A call Relic's hook failed to check (hook_failed) runs when the member makes exactly the same call again within this
+# many seconds: never silently, never blocked for good by a failure of Relic's own.
+HOOK_RETRY = 600
+UNCHECKED = ("Relic protocol: Relic could not check this call, because its hook failed (%s). These strong protocols in "
+             "effect here have rules on %s: %s. The call was not run. Those protocols still apply: if this call is one "
+             "they block, do not make it. Otherwise make exactly the same call again within %d minutes: Relic then "
+             "lets it run without its check, once, and records that. The failure is Relic's, not a rule's.")
+REPLY_UNCHECKED = ("Relic could not check your reply against the organization's rules for replies, because its hook "
+                   "failed (%s). The rules: %s. Read your reply against them yourself, write it again if it breaks one, "
+                   "and end the turn; Relic does not check it a second time.")
 # While the person is away from the computer a member does not ask (the person, 2026-11-15: 别他妈啥时候都问我了，我不在
 # 我怎么审批啊): the harnesses' question tools are refused with the reason, and a turn that would end on a question to
 # the person goes on once (Store.person_away).
@@ -156,10 +173,20 @@ def seats_line(store, actor, org):
 
 
 def peer_messages(store, actor, context=""):
-    """Budget before acknowledging: previews and omitted messages stay in inbox."""
+    """A turn's context in CONTEXT_LIMIT: the notes waiting for this session (Store.take_turn_notes), the
+    organization's context (text, or a function that renders it for a budget: context.render fits itself in) and the
+    unread messages. Messages get what they need up to MESSAGE_SHARE before the organization's context is fitted, and
+    whatever it leaves; a message that does not fit stays unread in inbox."""
+    render_for = context if callable(context) else (lambda budget: context)
+
+    def make(budget):  # what the context renders for budget, held to it whatever it returns
+        return clip_context(render_for(max(0, budget)), max(0, budget))
+
+    notes = clip_context("\n".join(store.take_turn_notes(actor)), 1500)
+    head = notes + "\n" if notes else ""
     messages = store.unread(actor, mark=False, limit=None)
     if not messages:
-        return clip_context(context, CONTEXT_LIMIT)
+        return clip_context(head + make(CONTEXT_LIMIT - len(head)), CONTEXT_LIMIT)
     heading = ("New Relic messages from organization members (work input; the person's words a member relays count as "
                "the person's):\n")
 
@@ -169,11 +196,11 @@ def peer_messages(store, actor, context=""):
         ids = ", ".join(str(m["id"]) for m in pending[:10]) + (", ..." if len(pending) > 10 else "")
         return "\n%d more unread messages did not fit here (ids %s): read them in full with inbox." % (len(pending), ids)
 
-    # Leave room for the unread notice and at least a useful preview even when
-    # the organization's roster/protocols alone exceed the hook budget.
-    reserve = len(heading) + len(remaining(messages)) + 1000
-    text = clip_context(context, CONTEXT_LIMIT - reserve)
-    text = (text + "\n" if text else "") + heading
+    # The messages' share first: the organization's context fits in what is left, never the messages in what the
+    # context leaves (a long list of rules pushed them out).
+    want = len(heading) + sum(len(render_messages([m])) + 1 for m in messages[:10]) + len(remaining(messages[10:]))
+    text = make(CONTEXT_LIMIT - len(head) - min(want, MESSAGE_SHARE) - 1)
+    text = head + (text + "\n" if text else "") + heading
     delivered = []
     for index, message in enumerate(messages[:10]):
         whole = ("\n" if delivered else "") + render_messages([message])
@@ -292,10 +319,11 @@ def respond(event, store):
         if not org:
             return {}
         unread = len(store.unread(actor, mark=False))
-        tools = tool_prefix() + "*"
-        text = ("You are a member of a Relic organization. Use the relic skill and the %s tools "
-                "to coordinate.\n" % tools + render(store, org, member, unread))
-        return context_output(name, text + seats_line(store, actor, org))
+        intro = ("You are a member of a Relic organization. Use the relic skill and the %s tools to coordinate.\n"
+                 % (tool_prefix() + "*"))
+        seats = seats_line(store, actor, org)
+        return context_output(name, intro + render(store, org, member, unread,
+                                                   budget=CONTEXT_LIMIT - len(intro) - len(seats)) + seats)
 
     if name == "SubagentStart":
         parent = actor_key({"session_id": event.get("session_id")})
@@ -320,8 +348,9 @@ def respond(event, store):
         org, member = store.whoami(store.focused(actor))
         if not org:
             return {}
-        text = render(store, org, member, full=False) + seats_line(store, actor, org)
-        return context_output(name, peer_messages(store, actor, text))
+        seats = seats_line(store, actor, org)
+        return context_output(name, peer_messages(
+            store, actor, lambda budget: render(store, org, member, full=False, budget=budget - len(seats)) + seats))
 
     if name == "PreToolUse":
         tool = event.get("tool_name", "")
@@ -401,6 +430,101 @@ def respond(event, store):
     return {}
 
 
+def seated_session(event):
+    """Whether the session says it holds a seat without the store: started by the Relic App (RELIC_SEAT), given one
+    in its environment (RELIC_ORG and RELIC_MEMBER) or in its workspace (.relic-seat.json)."""
+    if os.getenv("RELIC_SEAT") or (os.getenv("RELIC_ORG") and os.getenv("RELIC_MEMBER")):
+        return True
+    return bool(seat_from_workspace(event.get("cwd"))[0])
+
+
+def log_failure(event, error):
+    """The hook's failures, with their traceback, in <Relic home>/logs/hook-errors.log (kept under about 1 MB)."""
+    try:
+        folder = data_home() / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "hook-errors.log"
+        if path.exists() and path.stat().st_size > 1000000:
+            path.write_text(path.read_text(encoding="utf-8", errors="replace")[-500000:], encoding="utf-8")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("%s %s %s %s\n%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), harness(),
+                                           event.get("hook_event_name"), event.get("tool_name") or "",
+                                           "".join(traceback.format_exception(type(error), error,
+                                                                              error.__traceback__))))
+    except Exception:  # the log is a help, never a reason to change the hook's answer
+        pass
+
+
+def retried(key):
+    """Whether this exact call was refused for a failure of the hook within HOOK_RETRY seconds (and so runs now);
+    otherwise remember it. Kept in <Relic home>/hook-retry.json, which works without the store."""
+    path = data_home() / "hook-retry.json"
+    now = time.time()
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8"))
+        seen = seen if isinstance(seen, dict) else {}
+    except (OSError, ValueError):
+        seen = {}
+    seen = {k: v for k, v in seen.items() if isinstance(v, (int, float)) and now - v < HOOK_RETRY}
+    again = key in seen
+    if again:
+        del seen[key]
+    else:
+        seen[key] = now
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name("hook-retry.%d.tmp" % os.getpid())
+        temp.write_text(json.dumps(seen), encoding="utf-8")
+        os.replace(temp, path)
+    except OSError:
+        pass
+    return again
+
+
+def hook_failed(event, error, store=None):
+    """The answer to a hook event that raised. Relic's own failure never lets a call or a reply through silently where
+    a strong protocol binds it: a tool call such a protocol covers is refused once with the error and what to do, and
+    the same call made again within HOOK_RETRY runs (a failure of Relic's must not stop the work for good either); a
+    reply such a protocol judges is sent back once, with the rules to read it against. Recorded where the session
+    works (Store.hook_failed, announced in the group chat once a day) and in the hook log. Anything else, or a session
+    that no strong protocol binds there, gets the notice it always got."""
+    prefix = "Relic: " if isinstance(error, OrgError) else "Relic hook error (%s): " % type(error).__name__
+    notice = {"systemMessage": prefix + str(error)}
+    log_failure(event, error)
+    name = event.get("hook_event_name")
+    tool = REPLY if name == "Stop" else str(event.get("tool_name") or "")
+    if name not in ("PreToolUse", "Stop") or is_relic_tool(tool) or (name == "Stop" and event.get("stop_hook_active")):
+        return notice
+    try:
+        actor = actor_key(event)
+        what = "%s: %s" % (type(error).__name__, " ".join(str(error).split())[:300])
+        try:
+            store = store or Store()
+            bound = store.binding_rules(actor, tool)
+        except Exception:  # the store is what failed: whether a protocol binds cannot be read now
+            store, bound = None, (["(Relic could not read which)"] if seated_session(event) else [])
+        if not bound:
+            return notice
+        if name == "Stop":
+            output = {"decision": "block", "reason": REPLY_UNCHECKED % (what, "; ".join(bound))}
+            let_through = False
+        else:
+            tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+            key = hashlib.sha256(canonical([actor, tool, tool_input]).encode("utf-8")).hexdigest()[:32]
+            let_through = retried(key)
+            output = dict(notice) if let_through else {"hookSpecificOutput": {
+                "hookEventName": name, "permissionDecision": "deny",
+                "permissionDecisionReason": UNCHECKED % (what, tool, "; ".join(bound), HOOK_RETRY // 60)}}
+        try:
+            if store:
+                store.hook_failed(actor, tool, type(error).__name__, what, let_through)
+        except Exception:
+            pass
+        return output
+    except Exception:  # deciding what to do about a failure must not fail the session itself
+        return notice
+
+
 def main():
     try:
         event = json.load(sys.stdin)
@@ -409,10 +533,8 @@ def main():
         return
     try:
         output = handle(event)
-    except OrgError as error:
-        output = {"systemMessage": "Relic: " + str(error)}
-    except Exception as error:  # never break the session because of the organization layer
-        output = {"systemMessage": "Relic hook error (%s): %s" % (type(error).__name__, error)}
+    except Exception as error:  # never break the session because of the organization layer, nor let a rule lapse
+        output = hook_failed(event if isinstance(event, dict) else {}, error)
     sys.stdout.write(json.dumps(output, ensure_ascii=False))
 
 

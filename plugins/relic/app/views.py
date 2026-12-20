@@ -889,7 +889,9 @@ NOTICE_KINDS = ("organization.created", "member.joined", "member.prepared", "mem
                 "organization.group_created", "organization.closed", "organization.dissolved",
                 "organization.child_closed", "organization.child_dissolved", "member.office_ended", "request.filed",
                 "request.approved", "request.denied", "request.failed", "protocol.copied", "protocol.retired_by_person",
-                "protocol.check_alert", "organization.wake_resumed")
+                "protocol.check_alert", "organization.wake_resumed", "protocol.closed", "protocol.hook_alert")
+CLOSED = {"revised": "view.closed.revised", "retired": "view.closed.retired", "overridden": "view.closed.overridden",
+          "stopped": "view.closed.stopped"}  # why a proposal closed without taking effect (protocol.closed)
 # how a check program failed (protocol.check_alert), in the person's words
 CHECK_ERRORS = {"timeout": "view.check.timeout", "raised": "view.check.raised", "load": "view.check.load",
                 "invalid": "view.check.invalid", "crashed": "view.check.crashed",
@@ -971,6 +973,17 @@ def notice_text(org, e, lang=None, store=None):
             return i18n.t("view.notice.retired_by_person_above", lang, id=str(b.get("id") or "").rsplit("/", 1)[-1],
                           title=b.get("title") or "", org=b.get("from_name") or b.get("from"))
         return i18n.t("view.notice.retired_by_person", lang, id=b.get("id"), title=b.get("title") or "")
+    if k == "protocol.closed":  # its target was revised or retired first: one protocol has one version in effect
+        p = (org.get("protocols") or {}).get(b.get("id")) or {}
+        how = b.get("how")
+        key = ("view.closed.retired_by_person" if how == "retired" and b.get("by") == HUMAN else
+               CLOSED.get(how, "view.closed.ended"))
+        return i18n.t("view.notice.protocol_closed", lang, id=b.get("id"), title=p.get("title") or b.get("id"),
+                      why=i18n.t(key, lang, target=b.get("target") or "", by=b.get("by") or ""))
+    if k == "protocol.hook_alert":  # Relic's hook failed while it checked a call; announced once a day per kind
+        if b.get("tool") == "Reply":
+            return i18n.t("view.notice.hook_alert_reply", lang, who=who, kind=b.get("kind") or "")
+        return i18n.t("view.notice.hook_alert", lang, who=who, tool=b.get("tool") or "", kind=b.get("kind") or "")
     if k == "protocol.check_alert":  # announced once a day per protocol and kind of failure
         outcome = "view.check.blocked" if b.get("on_error") == "deny" else "view.check.allowed"
         return i18n.t("view.notice.check_alert", lang, id=b.get("id"), title=b.get("title") or "",

@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **Four protocol bugs fixed.**
+  - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
+    notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once
+    with the error, and the same call made again within 10 minutes runs: the work is never blocked for good. A reply
+    a rule on `Reply` judges is sent back once. Each failure is an event, announced in the group chat once a day and
+    logged in `<RELIC_HOME>/logs/hook-errors.log`. When a check program fails under `on_error: allow`, the member is
+    now told after the call that it ran unchecked.
+  - **Rules on Relic's own tools are refused.** Relic never runs a rule on its own tools, so such a rule looked
+    complete and never stopped a call. Proposing one is refused now, and so is a `require_before` only Relic's own
+    calls could meet (they are not counted) and a check example that calls them. Rules already in effect that name
+    them are marked "never enforced" in members' context. The `research` tool counts as one of Relic's own tools too:
+    the hook names its caller, and rules no longer cover it.
+  - **A long list of protocols no longer pushes out the rest of the context.** Members' context is limited to 9500
+    characters and was cut at its end, so a long list of protocols pushed out tasks, messages and the general
+    instructions. Now unread messages get their room first (up to 4500 characters) and the organization's context is
+    fitted into the rest: what `status` shows anyway goes first, then protocols shorten, then only their titles stay,
+    strong ones first, each saying where to read it in full.
+  - **One protocol has one version in effect.** Two revisions proposed side by side could both take effect. Now the
+    first revision or retirement to pass wins, and the other proposals naming the same protocol close without taking
+    effect, with a notice in the group chat; so do proposals naming a protocol you retire. A revised override in an
+    organization below keeps overriding (the protocol above came back beside it).
+  - **修了协议的四个 bug。**
+    - **hook 出错不再放行。** 以前 Relic 自己的 hook 出错时调用照样执行，只发一条提示，生效的协议就悄悄失效了。现在强协议管的调用
+      先被拦一次并说明错误，10 分钟内再做一次同样的调用才放行，不会把工作拦死；`Reply` 规则管的回复会被打回一次。每次出错都记
+      事件，群聊一天提示一次，并写进 `<RELIC_HOME>/logs/hook-errors.log`。判断程序在 `on_error: allow` 下出错放行时，成员事后会
+      收到提示：这次调用没经过检查。
+    - **不再接受针对 Relic 自己工具的规则。** Relic 从不在自己的工具上执行规则，这种规则看着完整，其实什么也拦不住。现在提这种规则
+      会被拒绝；只有 Relic 自己的调用才能满足的 `require_before`（这些调用不计数），以及调用 Relic 工具的判断程序示例，也会被
+      拒绝。已经生效的这类规则，在成员上下文里标为「从不执行」。`research` 工具现在也算 Relic 自己的工具：hook 会填上调用者，
+      规则也不再管它。
+    - **协议多了不再挤掉别的内容。** 成员上下文上限 9500 字符，以前从末尾截断，协议一多就把任务、消息和通用说明挤掉。现在未读
+      消息先占位置（最多 4500 字符），组织上下文排进剩下的篇幅：先去掉 `status` 里也能看到的内容，再把协议缩短，最后只留标题，
+      强协议优先，每条都写明去哪看全文。
+    - **同一条协议只有一个版本生效。** 以前同时提的两个修订可以都生效。现在先通过的修订或废止生效，指向同一条协议的其他提案作废，
+      群聊里有提示；你废除一条协议时，指向它的提案也一起作废。下级组织覆盖上级协议后再改版，仍然覆盖着（以前上级那条会重新出现）。
 - **Protocol lock.** You can lock an organization's protocols, for example while an evaluation runs, with
   `scripts/relic_protocol_lock.py lock --org <id or name> [--inherit] [--reason ...]` or the App server's
   `POST /api/org/<id>/protocol_lock`.
