@@ -37,7 +37,7 @@ public sealed class ConversationPresentationTests
         Assert.Equal("12:23", rows[2].Separator); Assert.False(rows[2].Continued);
         Assert.Equal("Yesterday 12:00", rows[3].Separator);
         Assert.EndsWith("/True/True/True/plain text/False", rows[1].Identity);
-        Assert.Same(second, rows[1].Item);
+        Assert.True(JsonNode.DeepEquals(second, rows[1].Item));
         // A row is drawn again when any of these changes, and only then.
         string Second(ConversationPresentationInput changed) => ConversationPresentation.Prepare(changed).Single(row => row.Key == "message:2").Identity;
         var none = input with { PlainMode = false, PlainOne = new HashSet<string>(), Plain = new Dictionary<string, string>() };

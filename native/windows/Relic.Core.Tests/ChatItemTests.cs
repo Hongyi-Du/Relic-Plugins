@@ -24,6 +24,11 @@ public sealed class ChatItemTests
         Assert.NotSame(shown[1], again[1]); Assert.Equal("edited", again[1].Node.Text("body"));
         Assert.True(ChatItem.Same(shown, ChatItem.From(Page([Message(1), Message(2), Message(3)]), shown)));
         Assert.False(ChatItem.Same(shown, again)); Assert.False(ChatItem.Same(shown, again.Take(3).ToArray()));
+        // An item keeps a copy of what was sent; that has to compare equal to the next read, however the text is written.
+        JsonArray Odd(string number) => JsonNode.Parse("[{\"id\":5,\"type\":\"message\",\"at\":\"\",\"body\":\"\\u4e2d\\/<b>&'\\\"\\ud83d\\ude00\\n\",\"n\":" + number + ",\"none\":null,\"to\":[]}]")!.AsArray();
+        var odd = ChatItem.From(Odd("1.50"), []);
+        Assert.Equal("中/<b>&'\"😀\n", odd[0].Node.Text("body"));
+        Assert.Same(odd[0], ChatItem.From(Odd("1.50"), odd)[0]); Assert.NotSame(odd[0], ChatItem.From(Odd("2.50"), odd)[0]);
         // Another read of the same chat, as after leaving it and coming back: the rows may stay as they are drawn.
         var reopened = ChatItem.From(Page([Message(1), Message(2, "edited")]), []);
         Assert.NotSame(shown[0], reopened[0]); Assert.Equal(shown[0].Identity, reopened[0].Identity);
@@ -40,6 +45,24 @@ public sealed class ChatItemTests
         Assert.Equal(["1", "e9", "2", "3", "10"], merged.Select(item => item.Id));
         Assert.Equal([1, 0, 2, 3, 10], merged.Select(item => item.Number));
         Assert.Same(shown[0], merged[2]); // an older page that was asked for before a refresh does not take back what the refresh brought
+    }
+
+    [Fact]
+    public void AChatThatGetsItsMessagesOneByOneKeepsOnlyThem()
+    {
+        var body = string.Concat(Enumerable.Repeat("一条普通长度的消息，中文和 English 都有。", 24));
+        IReadOnlyList<ChatItem> Refresh(int newest, IReadOnlyList<ChatItem> shown)
+        {
+            var items = ChatItem.From(Page(Enumerable.Range(newest - 199, 200).Select(id => Message(id, body))), shown);
+            foreach (var item in items) _ = item.Identity + item.Estimate;
+            return items;
+        }
+        var shown = Refresh(200, []); var before = GC.GetTotalMemory(true);
+        for (var newest = 201; newest <= 400; newest++) shown = Refresh(newest, shown);
+        var kept = GC.GetTotalMemory(true) - before;
+        Assert.Equal("400", shown[^1].Id);
+        // Each answer has 200 messages. With one new message out of each, all 200 answers used to stay: more than 60 MB.
+        Assert.True(kept < 2_000_000, $"200 refreshes with one new message each left {kept / 1048576.0:0.0} MB more in memory");
     }
 
     [Fact]
