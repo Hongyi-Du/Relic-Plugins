@@ -212,7 +212,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 4 };
         var working = (int)Num(totals, "working");
         body.Children.Add(TwoColumns(Heading(name, 14), Quiet(working > 0 ? T("mon.n_working", ("n", working)) : T("mon.none_working"))));
-        var big = Text(FormatTokens(Num(totals, "five_hours")), 22); big.FontWeight = FontWeights.SemiBold;
+        var big = Heading(FormatTokens(Num(totals, "five_hours")), 22);
         body.Children.Add(big);
         body.Children.Add(Quiet(T("mon.in_five_hours")));
         var rate = Num(totals, "rate");
