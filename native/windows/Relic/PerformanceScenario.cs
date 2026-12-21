@@ -637,6 +637,19 @@ public sealed partial class MainWindow
                     await CaptureHover(chatScroll);
                     SendCaptureMouse(new CaptureMouseInput { Data = 120, Flags = 0x0800 });
                 }
+                else if (pages.Count == 0)
+                {
+                    // Messages arrive while the person scrolls. The first jump
+                    // is asked for in the middle of a redraw, before the view
+                    // moves: the redraw must not take it back.
+                    var jumped = false;
+                    void Jump() { if (!jumped) { jumped = true; chatScroll.ChangeView(null, 0, null, true); } }
+                    stream.ItemsReplacing += Jump;
+                    try { await DrawConversationAsync(); }
+                    finally { stream.ItemsReplacing -= Jump; }
+                    record["jump_during_redraw"] = jumped;
+                    Jump();
+                }
                 else chatScroll.ChangeView(null, 0, null, true);
                 await Until(() => chatPages > beforePages && !loadingOlder,
                     "History did not page through the production ScrollViewer input handlers");
