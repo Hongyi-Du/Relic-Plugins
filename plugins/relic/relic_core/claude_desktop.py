@@ -627,6 +627,7 @@ def send_user(record, content, label, writer=None):
 RELAY_WAIT = 600     # seconds for the seat's session to come up and end the turn that starts it
 RELAY_SETTLE = 8     # seconds it must stay idle before the wake-up goes in, so the start turn has really ended
 RELAY_POLL = 2
+RELAY_PATIENCE = 300  # seconds a wake-up waits for the preferred session to start it, before any idle one will do
 START_TEXT = ("[Relic auto-wake] Relic is starting this session to deliver a wake-up, which follows as soon as this "
               "turn ends. Do nothing in this turn: end it now with one word.")
 
@@ -654,13 +655,25 @@ def relay_text(request, desktop=None):
             "turn with one short line saying what you did." % (request.get("expected"), START_TEXT))
 
 
+def waited(store, request, now=None):
+    """Seconds since the first message this wake-up is for was written; 0 for a turn that no message started."""
+    from .store import epoch
+    ids = (runner.run_state(request["org_id"], request["member"]) or {}).get("wake_message_ids") or []
+    with store.db() as db:
+        first = epoch(db.execute("SELECT MIN(at) FROM messages WHERE org_id=? AND id IN (%s)" % ",".join("?" * len(ids)),
+                                 [request["org_id"], *ids]).fetchone()[0])
+    return max(0, (time.time() if now is None else now) - first) if first else 0
+
+
 def relay_session(store, request, records):
     """The live Claude Desktop session that starts the seat's session for Relic: one holding a Relic seat (never one of
     the person's own chats) and not the seat's own. The secretary-general's session whenever one is live (it
     coordinates Relic, and the person reads it; a department's or a member's own work session stays its own), else
     another session of the cabinet, else any member's; of that tier, the most recently active that is idle and owes no
-    Relic request its Stop. None when no such session is live; a busy TransportError when each one of that tier is in
-    a turn (the wake-up then waits, as for a busy seat)."""
+    Relic request its Stop. When each one of that tier is in a turn, the wake-up waits (a busy TransportError, as for a
+    busy seat), for RELAY_PATIENCE at most: then an idle session of the next tier does it. The start is one short turn,
+    and a long turn of the preferred session is no reason to leave a member asleep (2026-12-20: research-dev waited 40
+    minutes for the secretary-general's session beside two idle ones). None when no such session is live."""
     cabinet = store.cabinet()
     tiers = ([], [], [])
     for record in records:
@@ -673,12 +686,15 @@ def relay_session(store, request, records):
             continue
         in_cabinet = bool(cabinet) and any(org["id"] == cabinet["id"] for org, _, _ in seats)
         tiers[0 if in_cabinet and store.is_secretary_general(sid) else 1 if in_cabinet else 2].append(record)
-    pool = next((tier for tier in tiers if tier), [])
-    if not pool:
+    pools = [tier for tier in tiers if tier]
+    if not pools:
         return None
-    free = [record for record in pool if not in_turn(record) and not hold(store, record["sessionId"])]
-    if free:
-        return max(free, key=lambda record: record.get("updatedAt") or 0)
+    if waited(store, request) < RELAY_PATIENCE:
+        pools = pools[:1]
+    for pool in pools:
+        free = [record for record in pool if not in_turn(record) and not hold(store, record["sessionId"])]
+        if free:
+            return max(free, key=lambda record: record.get("updatedAt") or 0)
     error = TransportError("unavailable", "the Desktop session that would start %s %s; nothing was sent" % (
         request.get("expected"), gui_receipt.DESKTOP_BUSY))
     error.busy = True
