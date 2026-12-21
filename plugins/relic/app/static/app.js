@@ -2168,7 +2168,7 @@
       radio.addEventListener('change', () => { kind = radio.value; fitKind(); });
       return h('label', { class: 'choice' }, radio, h('b', null, label));
     }));
-    if (!automaticDelivery(PLATFORM, conf.harness, conf.surface)) kinds.append(h('div', { class: 'dim' }, t('member.choose_supported_host')));
+    if (!automaticDelivery(PLATFORM, conf.harness, conf.surface)) kinds.append(h('div', { class: 'dim', style: 'grid-column:1/-1' }, t('member.choose_supported_host')));
     // a session that already exists
     let chosen = null, sessions = null;
     const search = h('input', { type: 'search', placeholder: t('member.session_search') });
