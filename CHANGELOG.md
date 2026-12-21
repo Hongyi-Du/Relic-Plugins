@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Chats open faster.** The App builds the rows of a list in rounds, and every round waited for the next frame to be
+  drawn. The rounds in between now run whenever the window has nothing else to do; clicks and keys still go first. In the
+  same test on the same slow machines a chat opens in 11% less time, and the largest group chat, with 5,485 messages, in
+  0.6 s instead of 0.7 s.
+  - **打开聊天更快。** App 分几轮画列表里的行，以前每一轮都要等下一帧画完。现在窗口一有空就接着画下一轮，点击和键盘仍然优先。同样的
+    测试、同样的慢机器上，打开一个聊天少用 11% 的时间；最大的群聊有 5485 条消息，从 0.7 秒降到 0.6 秒。
+- **Reading back in a long chat no longer makes the window pause.** For every page of older messages, and for every
+  refresh meanwhile, the App copied all messages it had already loaded and read them again. On the way back to the start
+  of a chat with 5,935 messages that took 1.2 GB of temporary memory, and clearing it away stopped the window, on a slow
+  machine for up to 0.4 s. The App now keeps the messages it has, and the whole way takes 0.1 GB.
+  - **在长群聊里往上翻，窗口不再一顿一顿。** 以前每翻出一页旧消息，或者翻的过程中每刷新一次，App 都把已经加载的消息全部复制一遍、
+    重新读一遍。5935 条的群聊翻到最开头，要用掉 1.2 GB 临时内存；清理这些内存时窗口会停住，慢机器上最长 0.4 秒。现在已加载的消息
+    原样留着用，翻到头一共只用 0.1 GB。
+- **The message you are reading stays put when older ones load above it.** The App noted its place when it asked for the
+  older messages, while the rows above still had an estimated height, and put it back there after they had been drawn. In
+  4 of 220 pages that moved the text, once by 12 pixels and once out of view. It now notes the place right before the
+  older messages go in; in 237 pages nothing moved.
+  - **往上翻出更早的消息时，正在读的那条不再跳动。** 以前 App 在请求旧消息时就记下它的位置，那时上面的行还是估出来的高度；等行画好
+    了，又按旧位置放回去。220 页里有 4 页动了，一次偏 12 像素，一次整条跑出视野。现在改成旧消息插进来的前一刻才记，237 页一次没动。
 - **Chinese names, headings and buttons are drawn in the right face, and no longer hold the window up.** Windows took
   Chinese text of medium weight from the light face of Microsoft YaHei and thickened it: thinner and set wider than in
   the design. Nothing had loaded that face, so the first time a character appeared the window waited for the disk; on a
