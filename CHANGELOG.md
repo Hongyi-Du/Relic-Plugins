@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Relic stays quick as its history grows.** The store kept every message, event and tool call without an index, so each
+  look at one organization went through all of them, and the App did so once a second only to see whether anything had
+  changed. They are looked up now. With 100,000 tool calls and 56,000 events, about two months of work, opening a small
+  organization reads its overview in 37 ms instead of 115 ms and its chat in 24 ms instead of 98 ms, the look for changes
+  takes 3 ms instead of 120 ms, and what a rule looks up before a tool call 3 ms instead of 40 ms. The indexes are built
+  once, in about half a second, the first time this version opens the store.
+  - **历史记录多了也不变慢。** 以前消息、事件和工具调用都没有索引，每看一次某个组织都要把全部记录过一遍；App 还每秒这样过一遍，只为
+    看有没有变化。现在直接查到要的那几条。按 10 万次工具调用、5.6 万条事件（约两个月的量）算：打开一个小组织，概况从 115 毫秒降到
+    37 毫秒，群聊从 98 毫秒降到 24 毫秒；每秒那次检查从 120 毫秒降到 3 毫秒；工具调用前规则要查的记录从 40 毫秒降到 3 毫秒。索引在
+    新版第一次打开数据时建一次，约半秒。
 - **Large organizations open faster.** To show one page of a chat, Relic read the whole text of the last 5,000
   messages, and an organization's overview went through every read mark it has. It now reads the text only of the
   messages it shows and counts read marks together. In an organization with 42 members and 6,500 messages, the overview
