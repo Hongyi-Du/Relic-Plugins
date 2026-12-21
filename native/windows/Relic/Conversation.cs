@@ -696,12 +696,10 @@ public sealed partial class MainWindow
         try
         {
         var selectedOrg = org; var selectedMember = member;
-        // The message being read is taken when the page is asked for, or else
-        // at the next settled scroll before the page arrives (see the view
-        // handler) or right before it goes in: right after a jump to the top
-        // the rows there are not placed yet. Reading it at other moments (once
-        // after the merge) took the same 2009 px message 549 px from where it
-        // had been when the person reached the top.
+        // The message being read is taken right before the page goes in (see
+        // CaptureReadingAnchor below). This one, and the one at the next
+        // settled scroll (see the view handler), only stand in for it when no
+        // row is in its place at that moment.
         historyAnchor = stream.ReadVisibleAnchor(chatScroll); historyMerged = false;
         var requestedStart = chatScroll.VerticalOffset < 32;
         var request = latestRequest;
@@ -726,13 +724,19 @@ public sealed partial class MainWindow
         if (org != selectedOrg || member != selectedMember) return;
         olderHistory = true; messages = prepared.Messages; messagePresentationIdentities = prepared.Identities;
         chatMore = page.Flag("more"); chatPages++; historyMerged = true;
-        // Keep the message the person was reading when the page was asked
-        // for, where it was then. Reading the anchor again at the commit took
-        // whichever row was first by then: once a row above the first one was
-        // still unbuilt at the start and grew 70 px before the commit, and the
-        // message that had been in view moved. The anchor is read again here
-        // only if none could be read before.
-        void CaptureReadingAnchor() => historyAnchor ??= stream.ReadVisibleAnchor(chatScroll);
+        // Keep the first message drawn in the view where it is right before
+        // the page goes in. Its place when the page was asked for was worked
+        // out from rows above it that had an estimated height until they were
+        // drawn; putting it back there moved everything the person saw by what
+        // the estimates were off (1.7 px in run 50699847536). Only the first
+        // commit with the page counts: after it the view shows other rows.
+        var inserted = false;
+        void CaptureReadingAnchor()
+        {
+            if (inserted) return;
+            inserted = true;
+            historyAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true) ?? stream.ReadVisibleAnchor(chatScroll) ?? historyAnchor;
+        }
         stream.ItemsReplacing += CaptureReadingAnchor;
         try { if (!await DrawConversationAsync()) return; }
         finally { stream.ItemsReplacing -= CaptureReadingAnchor; }
