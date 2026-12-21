@@ -359,11 +359,10 @@ public sealed partial class MainWindow
             try { await Task.Delay(40); } finally { CapturePointerButton(false); }
             long readyFrame = -1;
             JsonObject observation = new();
-            // Opening has a hard one-second acceptance deadline. Retain the
-            // failed observation then test the next real click, rather than
-            // spending fifteen seconds on an already-failed opening and
-            // delaying every remaining core-flow result.
-            while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
+            // The acceptance limit is one second (openMs below). Watch for up to
+            // five, so that a late opening is measured instead of cut off at the
+            // limit: 1002-1019 ms (run 50699847536) only said "later than that".
+            while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5))
             {
                 observation = ObserveOpenedChat(organization, who, expected);
                 if (clicks > 0 && observation.Flag("latest_visible"))

@@ -10,7 +10,7 @@ namespace Relic;
 // and a first settings dialog held the UI thread 815 ms on 39 ms of CPU (run
 // 41676800421). A background thread asks Windows to read those modules in large
 // reads instead (PrefetchVirtualMemory) and reads the resource indexes (*.pri)
-// once. The pages wait in memory (not in the working set) until code needs them;
+// and two small fonts once. The pages wait in memory (not in the working set) until code needs them;
 // pages already in memory cost nothing. The thread runs in background mode, so
 // its reads give way to the UI thread's own.
 internal static class StartupPrefetch
@@ -49,10 +49,17 @@ internal static class StartupPrefetch
             lock (prefetched) { first = !resourcesRead; resourcesRead = true; }
             if (first)
             {
+                // XAML takes the "…" of a label that is cut off from Segoe UI, not
+                // from the variable face the text has: Semibold at 550 and 600,
+                // Semilight at 650. Nothing else loads these two (1.8 MB), so the
+                // first cut-off label read them on the UI thread, 54 ms of it
+                // when every chat was opened once (run 50705664873).
+                var fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+                var signs = new[] { "seguisb.ttf", "segoeuisl.ttf" }.Select(name => Path.Combine(fonts, name)).Where(File.Exists);
                 var buffer = new byte[1 << 20];
-                foreach (var index in Directory.EnumerateFiles(folder, "*.pri"))
+                foreach (var file in signs.Concat(Directory.EnumerateFiles(folder, "*.pri")))
                 {
-                    using var stream = new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
+                    using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
                     int count;
                     while ((count = stream.Read(buffer, 0, buffer.Length)) > 0) read += count;
                 }
