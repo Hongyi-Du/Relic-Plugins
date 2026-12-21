@@ -14,6 +14,9 @@ internal sealed class NativeChatList : Grid
         internal VirtualRows.Row Row = row;
         internal string? Identity = identity;
         internal int Version;
+        // How high the row was when it was last drawn, and how wide the list was then. It takes that place when it comes
+        // back into the view, so building it again moves nothing.
+        internal double DrawnHeight, DrawnWidth;
     }
     private sealed record Mounted(Entry Entry, int Version);
     private sealed record BuildWork(Border Host, Entry Entry, int Version);
@@ -329,6 +332,7 @@ internal sealed class NativeChatList : Grid
                 var unchanged = samePresentation && identity != null && retained.Identity == identity;
                 retained.Row = row; retained.Identity = identity;
                 if (!unchanged) { retained.Version++; changed.Add(retained); }
+                if (!samePresentation) retained.DrawnHeight = 0;
                 next.Add(retained);
             }
             else next.Add(new Entry(row, identity));
@@ -388,15 +392,24 @@ internal sealed class NativeChatList : Grid
     private void QueueBuild(Border host, Entry entry)
     {
         if (mounted.TryGetValue(host, out var old) && ReferenceEquals(old.Entry, entry) && old.Version == entry.Version) return;
-        if (!mounted.ContainsKey(host)) host.SizeChanged += HostSizeChanged;
+        if (old == null) host.SizeChanged += HostSizeChanged; else RememberHeight(host, old.Entry);
         // A container placed for another item: its next size change is that
         // placement, not a row on the page growing (see KeepRowsOnScreen).
         if (old == null || !ReferenceEquals(old.Entry, entry)) placing.Add(host);
         mounted[host] = new(entry, entry.Version);
-        host.Child = null; host.Tag = entry.Row; host.MinHeight = entry.Row.Estimate;
+        host.Child = null; host.Tag = entry.Row; host.MinHeight = PlaceHeight(entry);
         host.Margin = new Thickness(0, 0, 0, spacing);
         builds.Enqueue(new(host, entry, entry.Version)); Interlocked.Increment(ref pendingBuilds);
         QueueRound();
+    }
+
+    // The room a row gets until it is built, and what it took when it was last drawn.
+    private double PlaceHeight(Entry entry) =>
+        entry.DrawnHeight > 0 && entry.DrawnWidth == list.ActualWidth ? entry.DrawnHeight : entry.Row.Estimate;
+    private void RememberHeight(Border host, Entry entry)
+    {
+        if (host.Child == null || host.MinHeight > 0 || host.ActualHeight <= 0) return;  // not built, or not measured since
+        entry.DrawnHeight = host.ActualHeight; entry.DrawnWidth = list.ActualWidth;
     }
 
     // Rows are built in rounds: one on every tick of the pump, and in between
@@ -424,7 +437,8 @@ internal sealed class NativeChatList : Grid
 
     private void Release(Border host)
     {
-        mounted.Remove(host); placing.Remove(host); host.SizeChanged -= HostSizeChanged;
+        if (mounted.Remove(host, out var old)) RememberHeight(host, old.Entry);
+        placing.Remove(host); host.SizeChanged -= HostSizeChanged;
         host.Tag = null; host.Child = null;
     }
 
@@ -569,14 +583,18 @@ internal sealed class NativeChatList : Grid
     }
     private void ViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
     {
-        if (args.IsIntermediate) return;
-        // The last request landing ends it; an earlier view change's
-        // ViewChanged can arrive while the last request is still on its way.
+        // The last request landing ends it, also in the middle of a turn of
+        // the wheel: the turn goes on from there. Waiting for the view to come
+        // to rest sent every further shift back to the place of the first one,
+        // and a fast turn up through messages not drawn before hardly moved
+        // the chat. An earlier view change's ViewChanged can arrive while the
+        // last request is still on its way.
         // A view change ending elsewhere well after the request (the person's
         // wheel, another ChangeView) replaced it.
         if (requestedOffset is { } requested && sender is ScrollViewer viewport
-            && (Math.Abs(viewport.VerticalOffset - requested) <= 1
-                || System.Diagnostics.Stopwatch.GetElapsedTime(requestedAt).TotalMilliseconds > 100)) requestedOffset = null;
+            && (Math.Abs(viewport.VerticalOffset - requested) <= 1 || !args.IsIntermediate
+                && System.Diagnostics.Stopwatch.GetElapsedTime(requestedAt).TotalMilliseconds > 100)) requestedOffset = null;
+        if (args.IsIntermediate) return;
         if (position is { CorrectionPending: true } intent)
         {
             intent.CorrectionPending = false;
@@ -629,7 +647,7 @@ internal sealed class NativeChatList : Grid
     {
         if (intent.Kind != PositionKind.Reading || margin <= 0) return index;
         var seek = index; var above = 0d;
-        while (seek > 0 && above < margin) { seek--; above += entries[seek].Row.Estimate + spacing; }
+        while (seek > 0 && above < margin) { seek--; above += PlaceHeight(entries[seek]) + spacing; }
         return seek;
     }
 
