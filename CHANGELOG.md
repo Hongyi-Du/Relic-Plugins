@@ -28,6 +28,12 @@
   - **右侧面板总是显示当前打开的组织。** 以前打开一个组织后马上点它的成员，右边会一直停在上一个组织，或者一直空着，等新组织里有变化
     才更新。原因是面板要等聊天画完才画，第二下点击把这次绘制丢掉了。现在等成员的聊天出来后会补画。恰好在点击那一刻到达的新名字、
     计数和消息预览，也不再漏掉。
+- **The monitor opens without a pause.** Its rows, boxes and charts were built in rounds, but all rounds met in one
+  frame, which took 0.29 s on a slow machine. It now fills a few rows in each frame and keeps its height meanwhile. The
+  research panel does the same. The organization chart draws its cards once when it opens, not again for every size it is
+  told.
+  - **打开「运行监控」不再卡一下。** 列表、下拉框和图表以前虽然分几轮建，却都挤在同一帧里排版，慢机器上这一帧要 0.29 秒。现在每一帧
+    只填几行，填的时候窗口高度不变。科研面板也改成这样。组织架构图打开时只画一次卡片，不再每收到一次尺寸就重画一遍。
 - **Chinese names, headings and buttons are drawn in the right face, and no longer hold the window up.** Windows took
   Chinese text of medium weight from the light face of Microsoft YaHei and thickened it: thinner and set wider than in
   the design. Nothing had loaded that face, so the first time a character appeared the window waited for the disk; on a

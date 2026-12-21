@@ -153,10 +153,15 @@ public sealed partial class MainWindow
                 if (mine && borders.TryGetValue(a == id ? b : a, out var peer)) peer.Shape.Stroke = on ? Paint("7058B8", "A894E0") : peer.Normal;
             }
         }
+        // Opening a chart tells it its size up to four times: the first layout, Loaded, Opened and the layout that
+        // Opened asks for. Each of them drew every card again.
+        (double Width, double Height) drawnFor = default;
+        void DrawForSize() { if (drawnFor != (viewport.ActualWidth, viewport.ActualHeight)) Draw(); }
         void Draw()
         {
             if (drawing || viewport.ActualWidth <= 0) return;
-            drawing = true;
+            using var timing = PerformanceTrace.Measure("DrawChart");
+            drawing = true; drawnFor = (viewport.ActualWidth, viewport.ActualHeight);
             try
             {
                 plane.Children.Clear(); positions.Clear(); controls.Clear(); borders.Clear(); sharedLines.Clear();
@@ -417,7 +422,7 @@ public sealed partial class MainWindow
             }
             e.Handled = true;
         };
-        viewport.SizeChanged += (_, _) => Draw(); viewport.Loaded += (_, _) => Draw();
+        viewport.SizeChanged += (_, _) => DrawForSize(); viewport.Loaded += (_, _) => DrawForSize();
         void Resize(object sender, SizeChangedEventArgs e) { body.Width = Math.Max(0, e.NewSize.Width - 40); body.Height = Math.Max(0, e.NewSize.Height - 56); }
         root.SizeChanged += Resize;
         dialog.Opened += (_, _) =>
@@ -428,7 +433,7 @@ public sealed partial class MainWindow
             if (DialogPart<Border>(dialog, "BackgroundElement") is { } background) { background.Padding = new Thickness(0); background.CornerRadius = new CornerRadius(16); background.MaxHeight = body.Height; }
             if (DialogPart<ScrollViewer>(dialog, "ContentScrollViewer") is { } scroll) { scroll.Padding = new Thickness(0); scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled; scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled; scroll.MaxHeight = body.Height; }
             if (DialogPart<Grid>(dialog, "CommandSpace") is { } commands) commands.Visibility = Visibility.Collapsed;
-            body.UpdateLayout(); Draw();
+            body.UpdateLayout(); DrawForSize();
         };
         refreshChart = async () => { data = await api!.Get("/api/orgchart"); Draw(); };
         try { await Dialog(dialog, contentOwnsPadding: true); }
