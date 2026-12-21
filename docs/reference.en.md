@@ -71,7 +71,7 @@ A rule may name `Reply` instead of tools (`tools: ["Reply"]`, effect `check` or 
 {"effect":"deny","tools":["Edit","Write"],"path_glob":"src/api/*","except_roles":["api-owner"],"reason":"Coordinate API changes with its owner."}
 ```
 
-This is an optional example, not an installed default. Relic maps supported Codex shell calls to `Bash` and patches to `Edit`; every patch path is checked by its path selector. In a session the Relic App runs without Relic hooks, ACP tool calls are mapped the same way (shell commands to `Bash`; edits, deletions and moves to `Edit`; reads to `Read`; searches to `Grep`; fetches to `WebFetch`) and checked when the session asks for permission; an action the session takes without asking cannot be stopped. Hook coverage is host-dependent.
+This is an optional example, not an installed default. Relic maps supported Codex shell calls and Claude Code's `PowerShell` tool to `Bash` and patches to `Edit` (a rule may name them by those names too); every patch path is checked by its path selector. In a session the Relic App runs without Relic hooks, ACP tool calls are mapped the same way (shell commands to `Bash`; edits, deletions and moves to `Edit`; reads to `Read`; searches to `Grep`; fetches to `WebFetch`) and checked when the session asks for permission; an action the session takes without asking cannot be stopped. Hook coverage is host-dependent.
 
 ## Environment variables
 

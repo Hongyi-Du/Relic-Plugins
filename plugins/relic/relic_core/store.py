@@ -614,9 +614,10 @@ def harness_of(actor):
 # --------------------------------------------------------------------------
 # One tool vocabulary across harnesses. Rules are written once (Bash, Edit, Write, Read ...) and
 # hold for every member: Codex shell calls arrive as Bash or exec_command, Codex file edits as
-# apply_patch with the patch text in command.
+# apply_patch with the patch text in command. Claude Code on Windows runs commands with its PowerShell tool too
+# ({command, ...} like Bash): it counts as Bash, or a rule on Bash would not see a command run there (2026-12-20).
 # --------------------------------------------------------------------------
-SHELL_TOOLS = {"Bash", "exec_command", "shell", "local_shell", "container.exec", "unified_exec"}
+SHELL_TOOLS = {"Bash", "PowerShell", "exec_command", "shell", "local_shell", "container.exec", "unified_exec"}
 PATCH_HEADERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
 
 
@@ -800,8 +801,14 @@ def validate_rules(rules):
             raise OrgError("code, examples and on_error belong to rules with effect check.")
 
 
+# A harness's own name for a shell or a patch tool is another name of the shared one (normalize): a rule written with
+# PowerShell, exec_command or apply_patch holds for every member's shell commands or file changes, as Bash or Edit do,
+# and does not stop applying because the call it names arrives as Bash or Edit.
+TOOL_ALIASES = {"Bash": frozenset(SHELL_TOOLS), "Edit": frozenset({"apply_patch"})}
+
+
 def _tool_matches(patterns, tool):
-    names = {tool, short_tool(tool)}
+    names = {tool, short_tool(tool)} | TOOL_ALIASES.get(tool, frozenset())
     return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
 
 

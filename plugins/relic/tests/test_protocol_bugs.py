@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -430,6 +431,39 @@ class OneVersion(Base):
         self.assertEqual(s.inherited_protocols(org), [])  # P1 from above does not come back beside it
         self.assertEqual([p["title"] for _, p in s.effective_protocols(org)], ["Our better way"])
         self.assertIn("is overridden by Learning %s" % second["id"], render(s, org, "cat"))
+
+
+# ----------------------------------------------------------------- a fifth one
+class ShellToolsAreBash(Base):
+    """Claude Code on Windows runs commands with its PowerShell tool: a rule on Bash did not see them (the same kind of
+    bug as 2: a rule that looks complete and does not run). PowerShell counts as Bash now, and a rule written with a
+    harness's own name for its shell (PowerShell, exec_command) keeps holding for every member's shell commands."""
+
+    def test_a_rule_on_bash_stops_the_same_command_run_with_powershell(self):
+        self.adopt([dict(DENY_RM)])
+        allowed, reasons = self.store.gate(ANA, "PowerShell", {"command": "rm -rf data", "description": "clean up"})
+        self.assertFalse(allowed)
+        self.assertIn("never delete the data", " ".join(reasons))
+        self.assertTrue(self.store.gate(ANA, "PowerShell", {"command": "Get-ChildItem data"})[0])
+        self.assertEqual(self.store.binding_rules(ANA, "PowerShell"), ["P1 Guard"])
+
+    def test_a_rule_written_with_a_harness_s_own_shell_name_holds_for_every_shell(self):
+        self.adopt([{"effect": "deny", "tools": ["PowerShell"], "input_contains": ["docker run"],
+                     "reason": "check the disk first"}])
+        for tool in ("PowerShell", "Bash", "exec_command"):
+            with self.subTest(tool=tool):
+                self.assertFalse(self.store.gate(ANA, tool, {"command": "docker run big-image"})[0])
+        self.assertTrue(self.store.gate(ANA, "Read", {"file_path": "docker run.txt"})[0])
+
+    def test_tests_run_with_powershell_meet_a_requirement_on_bash(self):
+        self.adopt([{"effect": "require_before", "tools": ["Bash"], "input_contains": ["git commit"],
+                     "before": {"tools": ["Bash"], "input_contains": ["pytest"]},
+                     "reason": "run the tests after your last edit before committing"}])
+        self.store.record_activity(ANA, "Edit", {"file_path": "src/app.py", "old_string": "a", "new_string": "b"})
+        time.sleep(0.01)
+        self.assertFalse(self.store.gate(ANA, "PowerShell", {"command": "git commit -m fix"})[0])
+        self.store.record_activity(ANA, "PowerShell", {"command": "python -m pytest -q"})
+        self.assertTrue(self.store.gate(ANA, "PowerShell", {"command": "git commit -m fix"})[0])
 
 
 if __name__ == "__main__":
