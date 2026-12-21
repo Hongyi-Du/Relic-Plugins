@@ -423,25 +423,20 @@ public sealed partial class MainWindow
         throw new TimeoutException("Settings navigation did not complete its actual text draw: " + states.ToJsonString());
     }
 
-    // How far the text moves on the screen when the wheel is turned up fast, through messages drawn for the first time.
-    // Each of them changes height once it is built, and the view is moved along. Until 2026-12-21 every such shift also
-    // took the view back to where the first one had put it, and thirty notches moved some chats less than one should.
-    private async Task TurnWheelUpFast(JsonObject record)
+    // How far the text moves down on the screen during a turn of the wheel, from the rows drawn in one frame and the next.
+    // A row that reaches above the view can still take its height, and then its lower end stays in place, not its top.
+    private async Task<double> TurnWheelUp(int notches)
     {
-        const int notches = 15;
-        var start = chatScroll.VerticalOffset; double? notch = null; var moved = 0d;
-        var row = stream.ReadVisibleAnchor(chatScroll, drawn: true);
-        // How far one notch goes depends on the height of the view. A shift of the view is not animated, a notch is.
-        void Changing(object? sender, ScrollViewerViewChangingEventArgs args)
-        {
-            if (notch == null && args.IsInertial && args.FinalView.VerticalOffset < start) notch = start - args.FinalView.VerticalOffset;
-        }
+        var moved = 0d; var last = stream.DrawnRows(chatScroll);
         void Frame(object? sender, object args)
         {
-            if (row != null && stream.ReadAnchor(chatScroll, row.Key) is { } now) moved += now.ViewportTop - row.ViewportTop;
-            row = stream.ReadVisibleAnchor(chatScroll, drawn: true);
+            var now = stream.DrawnRows(chatScroll);
+            var steps = now.Where(row => last.ContainsKey(row.Key)).Select(row => last[row.Key].Top < 0
+                ? row.Value.Bottom - last[row.Key].Bottom : row.Value.Top - last[row.Key].Top).Order().ToArray();
+            if (steps.Length > 0) moved += steps[steps.Length / 2];
+            last = now;
         }
-        chatScroll.ViewChanging += Changing; Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Frame;
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Frame;
         try
         {
             for (var turned = 0; turned < notches; turned++)
@@ -451,11 +446,23 @@ public sealed partial class MainWindow
             }
             await Task.Delay(700);
         }
-        finally { chatScroll.ViewChanging -= Changing; Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Frame; }
-        var wanted = Math.Min(notches * (notch ?? 0), start);  // a chat may start sooner
-        record["wheel_up"] = new JsonObject { ["notches"] = notches, ["notch"] = notch, ["wanted"] = Math.Round(wanted), ["moved"] = Math.Round(moved) };
-        if (wanted <= 0 || moved < wanted * .8)
-            throw new InvalidOperationException($"{notches} fast notches of the wheel moved the chat by {moved:F0}, not by {wanted:F0}");
+        finally { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Frame; }
+        return moved;
+    }
+
+    // The wheel turned up fast through messages drawn for the first time must move the text as far as single notches do.
+    // Each of them changes height once it is built, and the view is moved along. Until 2026-12-21 every such shift also
+    // took the view back to where the first one had put it, and thirty notches moved some chats less than one should.
+    private async Task TurnWheelUpFast(JsonObject record)
+    {
+        const int notches = 15;
+        // One notch goes 15 percent of the view's height.
+        var notch = await TurnWheelUp(1); var start = chatScroll.VerticalOffset; var moved = await TurnWheelUp(notches);
+        var wanted = Math.Min(notches * notch, start);  // a chat may start sooner
+        record["wheel_up"] = new JsonObject { ["notches"] = notches, ["notch"] = Math.Round(notch, 1), ["view"] = chatScroll.ViewportHeight,
+            ["wanted"] = Math.Round(wanted), ["moved"] = Math.Round(moved) };
+        if (notch < chatScroll.ViewportHeight * .1 || moved < wanted * .8)
+            throw new InvalidOperationException($"One notch of the wheel moved the chat by {notch:F0} in a view of {chatScroll.ViewportHeight:F0}, {notches} fast ones by {moved:F0}");
     }
 
     private async Task ExerciseHistoryScroll(JsonNode step, JsonObject record)

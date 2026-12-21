@@ -35,7 +35,10 @@ internal sealed class NativeChatList : Grid
         // The height the panel was told, and the height the row wants.
         internal double Given { get; private set; }
         internal double Wanted { get; private set; }
-        internal bool Measured { get; private set; }
+        private bool measured;
+        private long changedAt;
+        // The text of a long message comes in steps, each with another height. Only one that has lasted is worth remembering.
+        internal bool Settled => measured && System.Diagnostics.Stopwatch.GetElapsedTime(changedAt).TotalMilliseconds > 250;
         // Changes of the height that the view has followed already, until the size change is reported.
         internal double Followed;
         internal RowRoom(NativeChatList list, Border host, Entry entry, double given, UIElement content)
@@ -52,7 +55,8 @@ internal sealed class NativeChatList : Grid
         protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
         {
             content.Measure(new(available.Width, double.PositiveInfinity));
-            Wanted = content.DesiredSize.Height; Measured = true;
+            if (Math.Abs(content.DesiredSize.Height - Wanted) >= .25) changedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            Wanted = content.DesiredSize.Height; measured = true;
             if (Math.Abs(Wanted - Given) < .25 || !list.KeepsRoom(this)) Given = Wanted;
             return new(content.DesiredSize.Width, Given);
         }
@@ -493,7 +497,7 @@ internal sealed class NativeChatList : Grid
         entry.DrawnHeight > 0 && entry.DrawnWidth == list.ActualWidth ? entry.DrawnHeight : entry.Row.Estimate;
     private void RememberHeight(Border host, Entry entry)
     {
-        if (host.Child is not RowRoom { Measured: true, Wanted: > 0 } room) return;
+        if (host.Child is not RowRoom { Settled: true, Wanted: > 0 } room) return;
         entry.DrawnHeight = room.Wanted; entry.DrawnWidth = list.ActualWidth;
     }
 
@@ -592,6 +596,19 @@ internal sealed class NativeChatList : Grid
             else if (cut == null || bounds.Top < cut.ViewportTop) cut = new(key, bounds.Top);
         }
         return first ?? cut;
+    }
+
+    // For tests that follow the text on the screen.
+    internal Dictionary<object, (double Top, double Bottom)> DrawnRows(ScrollViewer viewport)
+    {
+        var rows = new Dictionary<object, (double Top, double Bottom)>();
+        foreach (var (host, binding) in mounted)
+        {
+            if (!ReadyHost(host)) continue;
+            var bounds = Bounds(host, viewport);
+            if (bounds.Bottom > 0 && bounds.Top < viewport.ViewportHeight) rows[binding.Entry] = (bounds.Top, bounds.Bottom);
+        }
+        return rows;
     }
 
     internal VirtualRows.ReadingAnchor? ReadAnchor(ScrollViewer viewport, string key)
