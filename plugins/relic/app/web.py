@@ -198,7 +198,7 @@ class App:
         self.token = secrets.token_urlsafe(24)
         self.instance = secrets.token_hex(16)
         self.port = port
-        self._stamps = {}
+        self._tops = {}
         self._orgs = None
         self.stopping = threading.Event()
         self.processes = ProcessRegistry()
@@ -222,6 +222,22 @@ class App:
             if self.server:
                 threading.Thread(target=self.server.shutdown, name="relic-app-stop", daemon=True).start()
 
+    def changed(self, db):
+        """The organizations with an event, a message or a tool call since the last look (none at the first one). Only
+        the new rows are read: this runs every second, and each table's highest number per organization, which it used
+        to compare, meant reading 170,000 rows every time."""
+        found = []
+        for table, column in (("events", "seq"), ("messages", "id"), ("activity", "id")):
+            top = self._tops.get(table)
+            if top is None:
+                self._tops[table] = db.execute("SELECT COALESCE(MAX(%s), 0) FROM %s" % (column, table)).fetchone()[0]
+                continue
+            for number, org_id in db.execute("SELECT %s, org_id FROM %s WHERE %s>?" % (column, table, column), (top,)):
+                self._tops[table] = max(self._tops[table], number)
+                if org_id not in found:
+                    found.append(org_id)
+        return found
+
     def watch(self):
         """Tell the page when an organization changed (any process may write the store)."""
         last_reap = last_drive = time.time()
@@ -240,18 +256,12 @@ class App:
                     pass
             try:
                 with self.store.db() as db:
-                    stamps = {}
-                    for table, column in (("events", "seq"), ("messages", "id"), ("activity", "id")):
-                        for org_id, top in db.execute("SELECT org_id, MAX(%s) FROM %s GROUP BY org_id" % (column, table)):
-                            stamps.setdefault(org_id, []).append(top or 0)
+                    changed = self.changed(db)
                     orgs = tuple(sorted(r[0] for r in db.execute("SELECT id FROM orgs")))
             except Exception:
                 continue
-            for org_id, stamp in stamps.items():
-                key = tuple(stamp)
-                if self._stamps.get(org_id) not in (None, key):
-                    self.bus.publish({"type": "org", "org": org_id})
-                self._stamps[org_id] = key
+            for org_id in changed:
+                self.bus.publish({"type": "org", "org": org_id})
             if self._orgs is not None and orgs != self._orgs:
                 self.bus.publish({"type": "orgs"})
             self._orgs = orgs
