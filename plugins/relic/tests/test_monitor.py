@@ -327,6 +327,32 @@ class StopAndResume(Base):
         self.assertFalse(monitor.resume(self.store, SESSION)["resumed"])  # nothing left to resume
         self.assertEqual(monitor._load_brakes(), {"agents": {}})
 
+    def test_notices_nobody_typed_do_not_end_a_stop(self):
+        reminder = "<system-reminder>\nLinked sessions now: t2 = idle\n</system-reminder>\n"
+        notices = ("<task-notification>\n<status>completed</status>\n</task-notification>",
+                   reminder + "<side-sessions-event>None of the sessions you started is working now.</side-sessions-event>",
+                   "<cross-session-message from=\"x\">done</cross-session-message>")
+        monitor.stop(self.store, SESSION)
+        monitor.stop(self.store, OTHER)  # holds no seat
+        for notice in notices:
+            for session in (SESSION, OTHER):
+                out = self.hook("UserPromptSubmit", session=session, prompt=notice)
+                self.assertIn("Stopped by the person", json.dumps(out, ensure_ascii=False), notice)
+                self.assertIsNotNone(monitor.brake_for(session), notice)
+        self.assertFalse(self.store.get(self.org)["members"]["head"]["auto_wake"])
+        self.hook("UserPromptSubmit", prompt=reminder + "继续")  # the person, with the app's reminder in front
+        self.assertIsNone(monitor.brake_for(SESSION))
+        self.assertTrue(self.store.get(self.org)["members"]["head"]["auto_wake"])
+
+    def test_what_the_person_does_without_typing_words_still_ends_a_stop(self):
+        app = "[Relic App] The person (human) writes to you directly:\n\n继续\n\nReply in this conversation"
+        for prompt in ("", "<command-message>review</command-message>", app,  # a picture alone, a slash command
+                       "[Relic] protocol P2 blocked Bash\n\n" + app):
+            monitor.stop(self.store, SESSION)
+            self.hook("UserPromptSubmit", prompt=prompt)
+            self.assertIsNone(monitor.brake_for(SESSION), prompt)
+        self.assertEqual(self.store.said(self.org), [], "none of these are words typed in the session")
+
     def test_typing_to_a_stopped_session_without_a_seat_releases_only_that_session(self):
         monitor.stop(self.store, OTHER)
         monitor.stop(self.store, SESSION)

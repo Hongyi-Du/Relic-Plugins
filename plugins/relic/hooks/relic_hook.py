@@ -244,26 +244,51 @@ STOPPED = ("人在 Relic 窗口停止了这个会话。Stopped by the person in 
 
 
 # Prompts that reach a session without the person typing them: harness and app notices, other sessions' messages,
-# timers, continuations. What starts with one of these is not kept as the person's words.
-NOT_TYPED = ("<task-notification", "<cross-session-message", "<session-context", "<relay", "<agent-message", "[Relic",
+# timers, continuations. What starts with one of these is nothing the person said or did.
+NOT_TYPED = ("<task-notification", "<cross-session-message", "<session-context", "<relay", "<agent-message",
              "<heartbeat>", "<side-sessions-event", "<ci-monitor-event", "<event source=", "<turn_aborted>",
-             "This session is being continued", "<command-message>", "<local-command", "Caveat:")
+             "This session is being continued", "<system-reminder")
+# The person's own doing without words to keep here: a slash command, and what they wrote in the Relic App (hub.say; the
+# organization keeps that message), which can stand behind Relic's own notes ("[Relic] ...").
+COMMAND = ("<command-message>", "<local-command", "Caveat:")
+FROM_APP = "[Relic App] The person (human) writes to you directly:"
+# What the desktop app puts in front of a prompt by itself, the person's or one of its own notices: its reminders (a
+# session this one started has ended its turn, with that session's report quoted) and the page the person has open.
+IN_FRONT = re.compile(r"\s*<(system-reminder|artifact-view-context)\b[^>]*>.*?</\1>", re.S)
+
+
+def typed(prompt):
+    """The person's own words in a submitted prompt, without what the app put in front of them; "" for one that is
+    theirs without words to keep (a picture alone, a command, a message from the Relic App). None when nobody typed
+    it: Relic's own prompts, a timer, a notice, another session's message."""
+    words = str(prompt or "")
+    if not words.strip():
+        return ""
+    front = IN_FRONT.match(words)
+    while front:
+        words = words[front.end():]
+        front = IN_FRONT.match(words)
+    words = words.strip()
+    if not words or words.startswith(NOT_TYPED) or monitor.automatic(words):
+        return None
+    if words.startswith("[Relic"):
+        return "" if FROM_APP in words else None
+    return "" if words.startswith(COMMAND) else words
 
 
 def person_typed(event, name, actor, store):
-    """The person typed to this session (a prompt neither Relic nor a timer started). In a member's own session it is
-    kept as the person's words (Store.person_said: members read them with work op=said instead of asking each other
-    for the exact words), and it ends a Stop or Stop all in force: every organization goes back to work
-    (monitor.back_to_work), before this prompt's own wake-ups are dispatched. Costs one file check while nothing is
-    stopped."""
-    if name != "UserPromptSubmit" or monitor.automatic(event.get("prompt")):
+    """The person typed to this session (typed). In a member's own session it is kept as the person's words
+    (Store.person_said: members read them with work op=said instead of asking each other for the exact words), and it
+    ends a Stop or Stop all in force: every organization goes back to work (monitor.back_to_work), before this
+    prompt's own wake-ups are dispatched. Costs one file check while nothing is stopped."""
+    words = typed(event.get("prompt")) if name == "UserPromptSubmit" else None
+    if words is None:
         return
-    prompt = str(event.get("prompt") or "")
-    if prompt.strip() and not prompt.lstrip().startswith(NOT_TYPED):
+    if words:
         try:
             org, member = store.whoami(store.focused(actor))
             if org:
-                store.person_said(harness(), event.get("session_id"), "%s/%s" % (org["id"], member), prompt)
+                store.person_said(harness(), event.get("session_id"), "%s/%s" % (org["id"], member), words)
         except Exception:  # keeping the words must never break a session's hooks
             pass
     try:
@@ -289,7 +314,7 @@ def braked(event, name, actor):
             return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny",
                                            "permissionDecisionReason": STOPPED}}
         if name == "UserPromptSubmit":
-            if monitor.automatic(event.get("prompt")):
+            if typed(event.get("prompt")) is None:
                 return context_output(name, STOPPED)
             monitor.release(actor)
             return None
