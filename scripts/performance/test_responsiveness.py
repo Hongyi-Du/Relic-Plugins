@@ -313,6 +313,30 @@ class SyntheticStore(unittest.TestCase):
         self.assertEqual(len(largest["protocols"]), 12)
 
 
+class CompleteFixture(unittest.TestCase):
+    def test_expected_chat_tails_count_everything_that_was_seeded(self):
+        # From 2026-12-13 the research project was written after the tails were measured, so every run of all phases
+        # failed open-every-chat and switch-chats on its organization's group chat, which the App drew correctly.
+        from app import views
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with patch.dict(os.environ, {
+                    "RELIC_HOME": str(folder / "relic"), "RELIC_LANG": "zh-CN",
+                    "CLAUDE_CONFIG_DIR": str(folder / "claude"), "CODEX_HOME": str(folder / "codex")}):
+                store, data = fixture.seed_all(folder)
+                stale = []
+                for org in data["orgs"]:
+                    for member in (None, *org["members"]):
+                        items = views.chat(store, org["id"], kind="private" if member else "group", member=member,
+                                           limit=1000, lang="zh-CN")["items"]
+                        shown = (items[-1]["id"], items[-1]["type"]) if items else (None, None)
+                        expected = ((org["latest_private_item_ids"][member], org["latest_private_item_kinds"][member])
+                                    if member else (org["latest_group_item_id"], org["latest_group_item_kind"]))
+                        if expected != shown:
+                            stale.append((org["id"], member, expected, shown))
+        self.assertEqual(stale, [])
+
+
 class IdleThreadObservation(unittest.TestCase):
     def snapshot(self, second, counters, describe_thread=None):
         native = Mock()
