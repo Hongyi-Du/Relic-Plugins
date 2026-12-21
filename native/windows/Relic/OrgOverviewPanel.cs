@@ -37,13 +37,15 @@ public sealed partial class MainWindow
     private const int OrgOverviewTaskRows = 8, OrgOverviewMemberRows = 40;
     private static readonly string OrgOverviewFolded = ((char)0xE76C).ToString(), OrgOverviewUnfolded = ((char)0xE70D).ToString();
 
+    private void OrgOverviewTimerTick(object? sender, object args) { if (orgOverviewBody != null) _ = ReadOrgOverview(); }  // see MonitorTimerTick
+
     private async Task OpenOrgOverview()
     {
         if (api == null) return;
         if (!orgOverviewTimerWired)
         {
             orgOverviewTimerWired = true;
-            orgOverviewTimer.Tick += (_, _) => { if (orgOverviewBody != null) _ = ReadOrgOverview(); };
+            orgOverviewTimer.Tick += OrgOverviewTimerTick;
         }
         // Transparent, not null: the whole list reports the pointer, so a refresh can wait while it is over the rows.
         var body = new VirtualRows { TraceName = "org-overview", InPlace = true, CacheLength = 1, RememberHeights = true, KnownHeights = true,
