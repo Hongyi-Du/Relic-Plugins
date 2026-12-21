@@ -123,6 +123,25 @@ stacks of run 50716441843 (`large`) show who asks for them:
   older messages made tens of megabytes of garbage. `ChatItem` is why it no
   longer does: a page may cost what it adds, not what is already loaded.
 
+Two ways to shorten them were measured and left alone. One build ran with either
+setting, in turn on the same machine:
+
+- One pause for each full collection instead of one in the background
+  (`System.GC.Concurrent` off). It looked right, because WinUI holds every thread
+  that touches its objects from the start of a collection to its end
+  ([ReferenceTrackingStarted](https://learn.microsoft.com/windows/windows-app-sdk/api/win32/microsoft.ui.xaml.hosting.referencetracker/nf-microsoft-ui-xaml-hosting-referencetracker-ireferencetrackermanager-referencetrackingstarted)),
+  so the window waits longer for a background collection than `pauses_ms` says. But
+  a collection in the background keeps the next one from starting, and without it
+  there were 41 to 98 percent more. Nine phases on one machine each had half the
+  stalls over 100 ms (run 50734549025); five of them on nine machines had 70
+  percent more, 3.6 against 6.2 for one run of each, and the longest pause while
+  older messages load doubled, from 62 to 120 ms (run 50741300125).
+- Fewer of them, with 32 or 96 MB nobody uses in the heap: .NET waits until the
+  heap has grown by a share of its size. Instead of 647 full collections there
+  were 238 and 181, and chats opened 4 to 6 percent faster. But each had more to
+  clean at once, and stalls over 100 ms went from 0.5 to 4.7 and 17.1 (run
+  50737930191).
+
 They are most of what is left of long stalls. Six full Windows runs (50718817878,
 50722322017, 50724144281, 50729009152, 50730184806 and 50731632184) had 70 stalls
 over 100 ms, the longest 202 ms; in 45 of them a collection took at least a
