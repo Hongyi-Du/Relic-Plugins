@@ -45,7 +45,7 @@ public sealed class ConversationPresentationTests
             none with { PlainFailed = input.PlainOne }, none with { Messages = ChatItem.From([second, first], []) }, none with { Messages = ChatItem.From([first, Message("2", 1, "edited")], []) }];
         Assert.Equal(different.Length, different.Select(Second).Distinct().Count());
         Assert.Equal(Second(none), Second(none with { Messages = ChatItem.From([Message("1", 0), Message("2", 1)], []) }));
-        Assert.Equal(64 + 23, rows[0].Estimate);
+        Assert.Equal(64 + 23, rows[0].Estimate); Assert.Equal(64 + 23 - 42, rows[1].Estimate);  // the second continues the first
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class ConversationPresentationTests
         var input = Input(messages); var before = messages.ToJsonString();
         var rows = ConversationPresentation.Prepare(input);
         Assert.Equal(5500, rows.Count); Assert.Equal("message:5499", rows[^1].Key);
-        Assert.Equal(64 + 103 * 23, rows[^1].Estimate); Assert.Equal(before, messages.ToJsonString());
+        Assert.Equal(64 + 103 * 23 - 42, rows[^1].Estimate); Assert.Equal(before, messages.ToJsonString());
     }
 
     [Fact]

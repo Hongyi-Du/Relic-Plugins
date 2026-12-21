@@ -46,12 +46,17 @@ public static class ConversationPresentation
                 var plainKey = input.Organization + "/" + item.Id;
                 identity += "/" + input.PlainOne.Contains(plainKey) + "/" + input.Plain.GetValueOrDefault(plainKey) + "/" + input.PlainFailed.Contains(plainKey);
             }
-            rows.Add(new(item.Node!, key, separator, continued, item.Estimate, identity));
+            rows.Add(new(item.Node!, key, separator, continued, continued ? item.Estimate - HeaderHeight : item.Estimate, identity));
             if (item.Type != "acts") previous = item;
         }
         cancellation.ThrowIfCancellationRequested();
         return rows.AsReadOnly();
     }
+
+    // What a message is lower by when it continues the one above it: no line with names and time, and a smaller gap.
+    // Without it, a run of short messages got nearly twice its height (87 px for 45), and the chat jumped by the
+    // difference whenever the list let go of such a row before it was drawn.
+    public const double HeaderHeight = 42;
 
     // The height a message row is laid out at until it is built; the list
     // places unbuilt rows by it and estimates the rest from what it has placed.
