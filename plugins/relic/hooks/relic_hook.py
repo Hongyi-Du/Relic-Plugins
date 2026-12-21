@@ -298,6 +298,18 @@ def braked(event, name, actor):
         return None
 
 
+def remember_desktop(store, event, actor):
+    """A member's Claude Desktop session keeps the app's own id for itself (claude_desktop.note_own_host), so that Relic
+    can still have it started when it is not running, whatever it is titled. One look at the session registry per
+    turn, in Desktop sessions only; never in the way of the hook."""
+    if os.getenv("CLAUDE_CODE_ENTRYPOINT") != "claude-desktop" or "/" in actor or harness() != "claude-code":
+        return
+    try:
+        claude_desktop.note_own_host(store, event.get("session_id"))
+    except Exception:
+        pass
+
+
 def respond(event, store):
     name = event.get("hook_event_name")
     actor = actor_key(event)
@@ -318,6 +330,7 @@ def respond(event, store):
         org, member = store.whoami(store.focused(actor))  # the organization the session works for now
         if not org:
             return {}
+        remember_desktop(store, event, actor)
         unread = len(store.unread(actor, mark=False))
         intro = ("You are a member of a Relic organization. Use the relic skill and the %s tools to coordinate.\n"
                  % (tool_prefix() + "*"))
@@ -348,6 +361,7 @@ def respond(event, store):
         org, member = store.whoami(store.focused(actor))
         if not org:
             return {}
+        remember_desktop(store, event, actor)
         seats = seats_line(store, actor, org)
         return context_output(name, peer_messages(
             store, actor, lambda budget: render(store, org, member, full=False, budget=budget - len(seats)) + seats))
