@@ -234,10 +234,11 @@ def seed(folder, lang):
     oid = store.create(lead, word("秘书处", "Secretariat"), word("为 Hongyi Du 统筹 Codex 与 Claude Code 的日常协作，跟进任务、整理决策，并保留可核查的交付记录。", "Coordinate Hongyi Du's daily work with Codex and Claude Code, follow up tasks, organize decisions, and retain verifiable delivery records."), "secretary", word("秘书处负责人", "Secretary"))["id"]
     store.set_parent(oid, parent)
     store.set_seat_fields(oid, "secretary", secretary=True, display_name=word("秘书处负责人", "Secretary"), harness="claude-code", config={"harness": "claude-code", "surface": "cli", "folder": str(workspace), "model": "Claude"})
-    for actor, name, role, harness in [(design, "designer", word("界面设计与交互", "Interface and interaction"), "claude-code"), (build, "engineer", word("原生应用开发", "Native app development"), "codex")]:
+    # One desktop seat of each client (designer, reviewer): its edit form differs from a command line seat's.
+    for actor, name, role, harness, surface in [(design, "designer", word("界面设计与交互", "Interface and interaction"), "claude-code", "gui"), (build, "engineer", word("原生应用开发", "Native app development"), "codex", "cli")]:
         store.join(actor, oid, name, role)
-        store.set_seat_fields(oid, name, display_name=word("设计师" if name == "designer" else "工程师", "Designer" if name == "designer" else "Engineer"), harness=harness, config={"harness": harness, "surface": "cli", "folder": str(workspace), "model": harness})
-    store.add_seat(oid, "reviewer", word("验收与回归检查", "Acceptance and regression checks"), {"harness": "codex", "surface": "cli", "folder": str(workspace)})
+        store.set_seat_fields(oid, name, display_name=word("设计师" if name == "designer" else "工程师", "Designer" if name == "designer" else "Engineer"), harness=harness, config={"harness": harness, "surface": surface, "folder": str(workspace), "model": harness})
+    store.add_seat(oid, "reviewer", word("验收与回归检查", "Acceptance and regression checks"), {"harness": "codex", "surface": "gui", "folder": str(workspace)})
     store.add_seat(oid, "advisor", word("产品建议", "Product advice"), {"harness": "chatgpt", "surface": "chat"})
     store.set_auto_wake(oid, False)
     group = store.create_group(lead, word("原生界面验收", "Native interface review"), word("逐屏检查视觉与交互", "Review each screen and interaction"), "designer", members=["designer", "engineer"])["id"]

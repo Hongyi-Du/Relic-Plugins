@@ -52,6 +52,7 @@ BUSY = "is busy in the Codex desktop app"  # a turn is running in the chat: wait
 # wake-up every two minutes without a word to anyone.
 WAITS_FOR_PERSON = "waits for the person"
 WAITS = re.compile(r"waits for the person: ([\w,]+) since (\S+), chat \"(.*)\"")
+WAITS_AFTER = 60  # seconds before the person hears of it: one who is at the app answers the prompt itself
 MAX_FRAME = 8 * 1024 * 1024  # the desktop tools bridge's documented-by-installed-host frame limit
 REQUIRED_TOOLS = {"read_thread", "send_message_to_thread", "list_threads"}
 
@@ -370,17 +371,27 @@ def status(data):
     return ((data.get("thread") or {}).get("status") or {}).get("type")
 
 
+def waits_note(flags, since, title):
+    """The part of a busy error saying that the turn waits for the person (WAITS reads it back): what for, since when
+    (epoch seconds) and in which chat, so that wake can tell the person once."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since)) if isinstance(since, (int, float)) else "?"
+    title = " ".join(str(title or "").split()).replace('"', "'")[:80]
+    return "; it %s: %s since %s, chat \"%s\"" % (WAITS_FOR_PERSON, ",".join(flags), since, title)
+
+
+def waiting_flags(data):
+    """What the turn that runs in the chat waits for the person with: waitingOnApproval, waitingOnUserInput."""
+    flags = ((data.get("thread") or {}).get("status") or {}).get("activeFlags") or []
+    return [str(f) for f in flags if str(f).startswith("waitingOn")]
+
+
 def busy_error(data):
     """Why a chat cannot take a prompt now: its turn runs, and maybe waits for the person (WAITS: what for, since when
     and which chat, so that wake._settle can tell the person once)."""
-    thread = data.get("thread") or {}
-    flags = [str(f) for f in (thread.get("status") or {}).get("activeFlags") or [] if str(f).startswith("waitingOn")]
+    thread, flags = data.get("thread") or {}, waiting_flags(data)
     text = "the chat %s (%s)" % (BUSY, status(data))
     if flags:
-        since = thread.get("updatedAt")
-        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since)) if isinstance(since, (int, float)) else "?"
-        title = " ".join(str(thread.get("title") or thread.get("id") or "").split()).replace('"', "'")[:80]
-        text += "; it %s: %s since %s, chat \"%s\"" % (WAITS_FOR_PERSON, ",".join(flags), since, title)
+        text += waits_note(flags, thread.get("updatedAt"), thread.get("title") or thread.get("id"))
     return text
 
 
@@ -409,14 +420,17 @@ def started_by(turn, prompt):
 
 
 def run_turn(app, thread_id, prompt, poll=5.0, start_wait=180.0, blind=600.0, limit=6 * 3600, sleep=time.sleep,
-             clock=time.time, host="local", caller=None, load=False):
+             clock=time.time, host="local", caller=None, load=False, waits=None):
     """Send the prompt into a chat the app has open and follow the turn it starts until it ends.
     Returns (final reply, failed). Raises DesktopError(BUSY) without sending when a turn is already running there.
     Turns the person starts in that chat meanwhile are told apart (started_by) and not reported as the reply. Reads
     that fail now and then while a turn runs are waited out for up to `blind` seconds. A prompt is never sent twice:
     when the turn cannot be followed to its end, the reply says so instead.
     host and caller: None and a Codex thread for a ChatGPT chat (see the module docstring).
-    load: the chat may also be one the app knows but has not loaded; the app loads it to run the turn."""
+    load: the chat may also be one the app knows but has not loaded; the app loads it to run the turn.
+    waits: called with busy_error's text once the turn has waited for the person for WAITS_AFTER, until it returns
+    true, once for each wait. The seat's next wake-up waits for this turn and never looks at the chat, so nobody else
+    would say it."""
     before = app.read(thread_id, 3, host, caller)
     ready = (IDLE, NOT_LOADED) if load else (IDLE,)
     if status(before) not in ready:
@@ -428,6 +442,7 @@ def run_turn(app, thread_id, prompt, poll=5.0, start_wait=180.0, blind=600.0, li
     except Uncertain as error:
         unconfirmed = error  # the app may have it: look for its turn, never send again
     sent = last_read = clock()
+    stopped, told = None, False
     while clock() - sent < limit:
         sleep(poll)
         try:
@@ -437,6 +452,12 @@ def run_turn(app, thread_id, prompt, poll=5.0, start_wait=180.0, blind=600.0, li
                 return "Delivered in the Codex desktop app; Relic lost sight of the turn there (%s)." % error, False
             continue
         last_read = clock()
+        if not waiting_flags(data):
+            stopped, told = None, False
+        elif stopped is None:
+            stopped = last_read
+        elif waits and not told and last_read - stopped >= WAITS_AFTER:
+            told = bool(waits(busy_error(data)))
         mine = [t for t in data.get("turns") or [] if t.get("id") not in known and started_by(t, prompt)]
         if mine:
             turn = mine[0]
