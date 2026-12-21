@@ -11,6 +11,13 @@
     叫醒塞到弹窗后面，也不告诉任何人。现在这样的会话算作在忙：发给它的消息先排队；等满一分钟，你会收到一条消息，说明是哪个会话、
     从什么时候起、在等什么。Codex 聊天以前只有后来的叫醒碰上它在等，你才会收到这条消息；Relic 自己开的回合停住了，最长六小时都没人
     告诉你，现在也会告诉你。
+- **A sleeping Desktop member no longer waits for one busy session.** When a Claude Desktop seat's session is not running,
+  a member's live Desktop session starts it, by preference the secretary-general's. While that one was in a turn, Relic
+  waited for it however long the turn took, even with other members' sessions idle: on 2026-12-20 a member stayed asleep
+  for 40 minutes that way. Now, five minutes after the message was written, any other member's idle session does it.
+  - **没在运行的桌面版成员，不再只等一个忙着的会话。** Claude 桌面版席位的会话没在运行时，要请一个在运行的成员桌面会话把它拉起来，
+    优先用秘书长的。以前秘书长的会话在忙，Relic 就一直等它，哪怕别的成员会话闲着：12-20 有个成员因此 40 分钟没醒。现在消息发出
+    满五分钟还没等到，就改请其他闲着的成员会话来拉。
 - **A seat's Desktop session titled otherwise can be started again.** When a Claude Desktop seat's session is not
   running, a member's live Desktop session starts it, and it was asked to find it by the title
   `<organization> · <member>`. A session that kept another title (one started for a task and seated afterwards) was
