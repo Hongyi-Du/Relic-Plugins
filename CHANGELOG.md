@@ -21,6 +21,12 @@
   older messages go in; in 237 pages nothing moved.
   - **往上翻出更早的消息时，正在读的那条不再跳动。** 以前 App 在请求旧消息时就记下它的位置，那时上面的行还是估出来的高度；等行画好
     了，又按旧位置放回去。220 页里有 4 页动了，一次偏 12 像素，一次整条跑出视野。现在改成旧消息插进来的前一刻才记，237 页一次没动。
+- **A message that arrives while you scroll no longer takes the scroll back.** With every redraw of a chat the App put the
+  message being read back in its place, also when nothing had moved it. A scroll that had just begun was undone that way: a
+  jump to the top of a chat could end where it had started. The App now does so only when that message, or something above
+  it, has changed.
+  - **翻聊天时恰好来了新消息，不再被拉回去。** 以前每次重画聊天，App 都把正在读的那条放回原位，哪怕它根本没动过。刚开始的滚动
+    就这样被撤销：往聊天开头跳，可能又回到原来的地方。现在只有这一条或它上面的内容变了，才会放回去。
 - **The right panel always shows the organization that is open.** Someone who opened an organization and at once clicked
   one of its members kept the panel of the organization before, or an empty one, until something in the new organization
   changed. The panel is drawn after the chat, and the second click dropped that drawing for good. It is now drawn once the
