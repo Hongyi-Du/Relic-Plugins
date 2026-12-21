@@ -49,15 +49,7 @@ public sealed partial class MainWindow
     private int chatPages = 1;
     private int latestRequest;
     private readonly Dictionary<string, FrameworkElement> plainTargets = new();
-    private Dictionary<string, string> messagePresentationIdentities = new(StringComparer.Ordinal);
     private string memberPresentationIdentity = "";
-    private static Dictionary<string, string> MessagePresentationIdentities(JsonArray rows)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var row in rows)
-            if (row.Text("id") is { Length: > 0 } id) result[id] = row!.ToJsonString();
-        return result;
-    }
     private readonly DispatcherTimer plainTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly HashSet<ComposerInput> composing = new();
     private readonly Grid emptyConversation = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(30), Margin = new Thickness(20, 8, 20, 0), VerticalAlignment = VerticalAlignment.Top };
@@ -455,7 +447,7 @@ public sealed partial class MainWindow
                     Display("human"), T("msg.auto_woken"), T("msg.seat_briefing"), T("msg.parent_session"), T("msg.task_from"));
                 var input = new ConversationPresentationInput(selectedOrg, selectedMember, sourceMessages, sourceSnapshot,
                     sourceTranscript, sourceLive, labels, ViewToday, plainMode,
-                    plainOne.ToHashSet(), new Dictionary<string, string>(plain), plainFailed.ToHashSet(), messagePresentationIdentities);
+                    plainOne.ToHashSet(), new Dictionary<string, string>(plain), plainFailed.ToHashSet());
                 await conversationPreparationGate.WaitAsync(cancellation.Token);
                 try
                 {
@@ -703,7 +695,7 @@ public sealed partial class MainWindow
         historyAnchor = stream.ReadVisibleAnchor(chatScroll); historyMerged = false;
         var requestedStart = chatScroll.VerticalOffset < 32;
         var request = latestRequest;
-        var before = messages.FirstOrDefault(m => long.TryParse(m.Text("id"), out _)).Text("id");
+        var before = messages.FirstOrDefault(item => item.Number > 0)?.Id ?? "";
         if (before.Length == 0) { chatMore = false; return; }
         var page = await api!.Get(PathFor("/chat?kind=" + (member.Length == 0 ? "group" : "private") + "&member=" + Client.Segment(member) + "&limit=" + chatLimit + "&before=" + Client.Segment(before)));
         if (org != selectedOrg || member != selectedMember) return;
@@ -712,17 +704,14 @@ public sealed partial class MainWindow
         // brought, and the refresh committing its own merge of the old list
         // dropped this page (a whole page vanished during the monkey run).
         // Merge again on top of whatever the list is now.
-        Task<(JsonArray Messages, Dictionary<string, string> Identities)> MergeOlder(JsonArray onto) => Task.Run(() =>
-        {
-            var merged = Transcript.MergeMessages(page.Rows("items"), onto);
-            return (Messages: merged, Identities: MessagePresentationIdentities(merged));
-        }, lifetime.Token);
+        Task<IReadOnlyList<ChatItem>> MergeOlder(IReadOnlyList<ChatItem> onto) =>
+            Task.Run(() => ChatItem.Merge(ChatItem.From(page.Rows("items"), onto), onto), lifetime.Token);
         var current = messages;
-        var prepared = await MergeOlder(current);
+        var merged = await MergeOlder(current);
         while (org == selectedOrg && member == selectedMember && !ReferenceEquals(messages, current))
-        { current = messages; prepared = await MergeOlder(current); }
+        { current = messages; merged = await MergeOlder(current); }
         if (org != selectedOrg || member != selectedMember) return;
-        olderHistory = true; messages = prepared.Messages; messagePresentationIdentities = prepared.Identities;
+        olderHistory = true; messages = merged;
         chatMore = page.Flag("more"); chatPages++; historyMerged = true;
         // Keep the first message drawn in the view where it is right before
         // the page goes in. Its place when the page was asked for was worked
@@ -1008,7 +997,7 @@ public sealed partial class MainWindow
         var icon = (ReferenceVectorIcon)ReferenceIcon("sparkle", 15); icon.Foreground = Paint("7058B8", "A894E0"); Add(icon, 0); Add(OverviewText(T("digest.title"), 13.5, weight: 700), 1);
         if (hasDigest)
         {
-            var newer = messages.Count(x => long.TryParse(x.Text("id"), out var id) && id > (long.TryParse(digest.Text("last_id"), out var last) ? last : 0));
+            var last = long.TryParse(digest.Text("last_id"), out var id) ? id : 0; var newer = messages.Count(item => item.Number > last);
             Add(OverviewText(T(newer > 0 ? "digest.read_newer" : "digest.read", ("n", digest.Text("count")), ("when", Ago(digest.Text("at"))), ("newer", newer)), 12.5, true), 2);
         }
         Button Ghost(string label, Func<Task> action)
