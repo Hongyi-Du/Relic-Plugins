@@ -752,7 +752,7 @@ public sealed partial class MainWindow
 
     private async Task RunPerformanceScenario()
     {
-        var actions = new List<JsonObject>(); var errors = new List<string>();
+        var actions = new List<string>(); var errors = new List<string>();
         // The toolbar's template clip must not move into its commands (see NativeToolbar): a delta cut the top of
         // every command and count badge at every scale.
         if (Math.Abs(toolbar.TemplateSettings.CompactVerticalDelta) > .5)
@@ -915,11 +915,13 @@ public sealed partial class MainWindow
                 record["elapsed_ms"] = clock.Elapsed.TotalMilliseconds;
                 record["finished_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 record["realized_chat_rows"] = stream.Realized;
-                actions.Add(record);
                 // Preserve completed and failed action evidence even if the
-                // external watchdog stops a later action in this phase.
-                await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.json"),
-                    JsonSerializer.Serialize(new { phase, actions, errors, random_seconds = randomSeconds, random_actions = randomActions }));
+                // external watchdog stops a later action in this phase. One line
+                // for each, kept as text: writing them all again after every
+                // action (1.2 MB after 269 switches) and keeping them as objects
+                // put the scenario's own growth on the heap it measures.
+                var line = record.ToJsonString(); actions.Add(line);
+                await System.IO.File.AppendAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.jsonl"), line + "\n");
             }
         }
         try
@@ -961,7 +963,8 @@ public sealed partial class MainWindow
             performanceCancellation!.Cancel();
             try { await performanceProbe!; } catch (OperationCanceledException) { }
             await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-complete.json"),
-                JsonSerializer.Serialize(new { phase, actions, errors, max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
+                JsonSerializer.Serialize(new { phase, actions = actions.Select(line => JsonNode.Parse(line)), errors,
+                    max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
                     titlebar_layout_notifications = titlebarLayoutNotifications, titlebar_layout_measurements = titlebarLayoutMeasurements,
                     random_seconds = randomSeconds, random_actions = randomActions, seed = int.Parse(performanceManifest!.Text("seed")) }));
         }

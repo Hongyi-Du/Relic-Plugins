@@ -500,6 +500,20 @@ class IdleThreadObservation(unittest.TestCase):
         self.assertEqual(row["hwnd"], 777)
 
 
+class ActionLines(unittest.TestCase):
+    def test_actions_of_a_stopped_phase_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            driver.keep_actions(output, "monkey")  # nothing written yet
+            self.assertEqual(list(output.iterdir()), [])
+            (output / "performance-actions.jsonl").write_text(
+                '{"id": "monkey-0", "passed": true}\n{"id": "monkey-1", "passed": false, "error": "点不到"}\n{"id": "monk', encoding="utf-8")
+            driver.keep_actions(output, "monkey")
+            kept = json.loads((output / "performance-actions.json").read_text(encoding="utf-8"))
+        self.assertEqual([a["id"] for a in kept["actions"]], ["monkey-0", "monkey-1"])
+        self.assertEqual((kept["phase"], kept["errors"]), ("monkey", ["点不到"]))
+
+
 class WatchdogPolicy(unittest.TestCase):
     def sample(self, second, rss=100 * 1048576, threads=30):
         return {"elapsed_seconds": second, "rss_bytes": rss, "threads": threads,

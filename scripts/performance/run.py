@@ -298,6 +298,22 @@ def monkey_click_errors(receipt):
     return errors
 
 
+def keep_actions(output, phase):
+    """performance-actions.json from the lines the Windows App writes, one for each action it finished."""
+    lines = output / "performance-actions.jsonl"
+    if not lines.exists():
+        return
+    actions = []
+    for line in lines.read_text(encoding="utf-8").splitlines():
+        try:
+            actions.append(json.loads(line))
+        except ValueError:
+            break  # stopped while it wrote this one
+    (output / "performance-actions.json").write_text(json.dumps(
+        {"phase": phase, "actions": actions, "errors": [a["error"] for a in actions if a.get("error")]}, ensure_ascii=False), encoding="utf-8")
+    lines.unlink()
+
+
 def resource_summary(samples):
     if not samples:
         return {"errors": ["No native process resource observations"]}
@@ -682,6 +698,7 @@ def measure(exe, output, fixture, client, seconds, seed_value, mode, diagnostic=
               "samples": samples, "heartbeats": heartbeats, "window_probes": windows,
               "diagnostic_stacks": stacks.summary(),
               "live_updates": read_json(fixture["live_report"])}
+    keep_actions(output, phase)
     action_evidence = native_receipt or read_json(output / "performance-actions.json") or {}
     completed_actions = action_evidence.get("actions", [])
     open_times = [a["open_ms"] for a in completed_actions if isinstance(a.get("open_ms"), (int, float))]
