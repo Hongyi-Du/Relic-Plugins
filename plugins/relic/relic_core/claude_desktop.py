@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 
 from . import gui_receipt, runner
-from .desktop import waits_note
+from .desktop import WAITS_AFTER, waits_note
 from .gui_receipt import capture, marker, payload, receipt_matches
 
 
@@ -493,8 +493,7 @@ def note_own_host(store, session_id):
 # app ships (2.1.353), run the way the app runs it: "permission prompt" for an approval, "input needed" for a question,
 # the time unchanged while it waits, and "busy" again as soon as it is answered.
 WAITS_FOR = {"permission prompt": "waitingOnApproval"}  # named like the Codex app's flags; anything else: an answer
-WAITS_AFTER = 60  # seconds before the person hears of it: one who is at the app answers the prompt itself
-WAITS_POLL = 10   # seconds between looks at the session while a turn Relic started runs
+WAITS_POLL = 10  # seconds between looks at the session while a turn Relic started runs
 
 
 def in_turn(record):
@@ -816,7 +815,7 @@ def tell_waiting(store, request, told=None):
             from . import wake
             if wake.tell_waits(store, request["org_id"], request["member"], text):
                 return text
-    except Exception:  # telling is a courtesy: it never ends the wait for the turn
+    except Exception:  # as in wake.tell_waits: the wait for the turn goes on
         pass
     return told
 
