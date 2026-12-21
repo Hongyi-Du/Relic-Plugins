@@ -601,12 +601,13 @@ class WatchdogPolicy(unittest.TestCase):
     def test_action_plan_exercises_every_org_member_and_large_history(self):
         orgs = [{"id": f"org{index}", "members": ["one", "two"], "group_messages": 5500 if index == 0 else 50,
                  "first_group_message_id": index * 6000 + 1} for index in range(13)]
-        plan = driver.action_plan({"orgs": orgs})
+        plan = driver.action_plan({"orgs": orgs, "research": {"org": "org0", "results": 240}})
         self.assertEqual(len({row["id"] for row in plan}), len(plan))
         self.assertEqual(sum(row["kind"] == "private" for row in plan), 26)
         self.assertEqual(sum(row["kind"] == "scroll-history" for row in plan), 1)
         self.assertEqual({row["name"] for row in plan if row["kind"] == "menu"}, {"file", "edit", "view", "help"})
         self.assertEqual([row.get("orgs") for row in plan if row.get("name") == "chart"], [13])
+        self.assertEqual([row.get("results") for row in plan if row.get("name") == "research"], [100])
         # Each opens another organization than the one before it, so a panel left behind shows.
         self.assertEqual([(row["org"], row["member"]) for row in plan if row["kind"] == "quick-member"],
                          [("org1", "one"), ("org2", "one"), ("org0", "one")])
@@ -624,6 +625,17 @@ class WatchdogPolicy(unittest.TestCase):
 
         self.assertEqual(errors(13), [])
         self.assertTrue(any("did not draw its cards" in error for error in errors(12)))
+
+    def test_the_research_workbench_has_to_draw_its_results(self):
+        manifest = {"seconds": 180, "seed": 1729, "phase": "workflows",
+                    "plan": [{"id": "research", "kind": "dialog", "name": "research", "results": 100}]}
+
+        def errors(items):
+            receipt = {"actions": [{"id": "research", "passed": True, "research_items": items}], "seed": 1729}
+            return [error for error in driver.coverage_errors(receipt, manifest) if "workbench" in error]
+
+        self.assertEqual(errors(118), [])
+        self.assertTrue(errors(1))
 
 
 if __name__ == "__main__":

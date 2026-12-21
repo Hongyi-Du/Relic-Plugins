@@ -675,13 +675,16 @@ public sealed partial class MainWindow : Window
             default: DrawOverview(); break;
         }
     }
+    // How high the content of a dialog can be; what does not fit scrolls.
+    private double DialogContentHeight => Math.Max(320, root.ActualHeight - 180);
+
     private async Task Show(string title, UIElement content, double width = 720)
     {
         var dialog = new NativeContentDialog { XamlRoot = root.XamlRoot };
         var requested = content is FrameworkElement element && !double.IsNaN(element.Width) ? element.Width : width;
         var layout = new Grid { RowSpacing = 20, Width = Math.Min(requested, Math.Max(400, root.ActualWidth - 96)) }; layout.RowDefinitions.Add(new() { Height = GridLength.Auto }); layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         layout.Children.Add(TwoColumns(Heading(title, 18), IconButton("\uE711", "common.close", () => { dialog.Hide(); return Task.CompletedTask; })));
-        var scroll = Scroll(content); scroll.MaxHeight = Math.Max(320, root.ActualHeight - 180); Grid.SetRow(scroll, 1); layout.Children.Add(scroll); dialog.Content = layout;
+        var scroll = Scroll(content); scroll.MaxHeight = DialogContentHeight; Grid.SetRow(scroll, 1); layout.Children.Add(scroll); dialog.Content = layout;
         await Dialog(dialog);
     }
     private async Task Form(string title, StackPanel form, Func<Task> submit, string? submitText = null, double width = 520)
