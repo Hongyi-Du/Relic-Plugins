@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A seat's Desktop session titled otherwise can be started again.** When a Claude Desktop seat's session is not
+  running, a member's live Desktop session starts it, and it was asked to find it by the title
+  `<organization> · <member>`. A session that kept another title (one started for a task and seated afterwards) was
+  never found, so the seat could not be woken until someone opened it. Relic now keeps the app's own id of each seat's
+  Desktop session from the turns it runs, and the relay names that id first and the title only when no session has it.
+  - **标题不一样的桌面会话也能重新拉起来。** Claude 桌面版席位的会话没在运行时，Relic 请一个在运行的成员桌面会话把它拉起来，
+    以前只让它按「组织名 · 成员名」这个标题找。会话保留着别的标题时（比如先为某个任务开的会话，后来才坐上席位），就永远找不到，
+    得等人自己打开它才能叫醒。现在会话每跑一轮，Relic 就记下桌面应用给它的编号；代为拉起时先按编号找，没有这个编号的会话才按标题找。
 - **Rules on `Bash` cover PowerShell too.** Claude Code on Windows also runs commands with its `PowerShell` tool, and a
   strong rule on `Bash` (a disk gate, "run the tests before you commit") did not see them. PowerShell counts as `Bash`
   now, and its runs count where a rule asks for a command first. A rule written with a harness's own name for its shell

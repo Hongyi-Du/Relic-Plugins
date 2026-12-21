@@ -907,7 +907,11 @@ class Store:
                     session TEXT, place TEXT, text TEXT);
                 CREATE TABLE IF NOT EXISTS turn_notes(id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, at REAL,
                     text TEXT);
+                CREATE TABLE IF NOT EXISTS desktop_hosts(carrier TEXT PRIMARY KEY, host TEXT NOT NULL, at REAL NOT NULL);
             """)
+            # desktop_hosts: the Claude desktop app's own id ("local_...") of a Desktop session that holds a seat, by
+            # its session id, as last seen while it ran: the app's session tools name a session by it, and a seat's
+            # session that is not running is started by it (claude_desktop.relay_text), whatever it is titled.
             # turn_notes: what a session is told after its next tool call (Store.take_turn_notes): a call that ran
             # without a check because the check program failed and its rule lets calls through then (on_error allow).
             # timers: when a pause a member set ends (wake: an organization's auto-wake, seat: one seat's, drive:
@@ -3932,6 +3936,24 @@ class Store:
                     "through when that happens (on_error allow). Relic announces the failure in the organization's "
                     "group chat; until a revision (supersedes) fixes the program, keep that protocol yourself."
                     % (what, label, failure))))
+
+    def note_desktop_hosts(self, pairs):
+        """Keep the Claude desktop app's own id of these sessions, [(session id, "local_..." id)] (desktop_hosts);
+        a pair already kept costs no write."""
+        rows = [(str(sid), str(host), time.time()) for sid, host in pairs if sid and host]
+        if not rows:
+            return
+        with self.db() as db:
+            db.executemany("INSERT INTO desktop_hosts(carrier, host, at) VALUES(?,?,?) ON CONFLICT(carrier) DO UPDATE "
+                           "SET host=excluded.host, at=excluded.at WHERE desktop_hosts.host != excluded.host", rows)
+
+    def desktop_host(self, carrier):
+        """The Claude desktop app's own id of the session `carrier`, as last seen while it ran; None when never seen."""
+        if not carrier:
+            return None
+        with self.db() as db:
+            row = db.execute("SELECT host FROM desktop_hosts WHERE carrier=?", (str(carrier),)).fetchone()
+        return row[0] if row else None
 
     def take_turn_notes(self, actor):
         """The notes waiting for this session (turn_notes), oldest first; they are removed as they are read."""
