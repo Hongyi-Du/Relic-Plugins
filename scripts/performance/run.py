@@ -312,16 +312,19 @@ def resource_summary(samples):
     windows = []
     if monkey:
         origin = monkey[0]["elapsed_seconds"]
-        # The first 60 monkey seconds permit caches to settle. Subsequent
-        # complete 30-second windows retain their raw median values.
+        # The first 60 monkey seconds permit caches to settle. Memory is judged by the lowest value of each complete
+        # 30-second window after them: loading a chat of 5,485 messages takes 100 to 200 MiB for some seconds and gives
+        # them back, and where that fell between two windows their medians read 303, 360 and 431 MiB (run 50699847536,
+        # 360 again in the half minute after). A leak raises the lowest value too.
         for offset in (60, 90, 120):
             chunk = [s for s in monkey if origin + offset <= s["elapsed_seconds"] < origin + offset + 30]
             if len(chunk) >= 25:
                 windows.append({"start_seconds": offset, "samples": len(chunk),
                                 "rss_bytes": statistics.median(s["rss_bytes"] for s in chunk),
+                                "rss_floor_bytes": min(s["rss_bytes"] for s in chunk),
                                 "threads": statistics.median(s["threads"] for s in chunk)})
     if len(windows) == 3:
-        if all(windows[i + 1]["rss_bytes"] - windows[i]["rss_bytes"] > 32 * 1024 * 1024 for i in (0, 1)):
+        if all(windows[i + 1]["rss_floor_bytes"] - windows[i]["rss_floor_bytes"] > 32 * 1024 * 1024 for i in (0, 1)):
             errors.append("Native RSS keeps climbing across three warmed 30-second windows")
         if all(windows[i + 1]["threads"] - windows[i]["threads"] >= 4 for i in (0, 1)):
             errors.append("Native thread count keeps climbing across three warmed 30-second windows")

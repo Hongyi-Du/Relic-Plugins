@@ -524,6 +524,14 @@ class WatchdogPolicy(unittest.TestCase):
         self.assertTrue(any("RSS keeps climbing" in error for error in errors))
         self.assertTrue(any("thread count keeps climbing" in error for error in errors))
 
+    def test_memory_that_is_given_back_is_not_growth(self):
+        # the largest chat's whole history, loaded late in the second window and given back late in the third
+        rows = [self.sample(second, (300 + (150 if 100 <= second < 140 else 0) + (50 if second >= 140 else 0)) * 1048576)
+                for second in range(181)]
+        result = driver.resource_summary(rows)
+        self.assertEqual([w["rss_bytes"] // 1048576 for w in result["steady_windows"]], [300, 450, 450])
+        self.assertFalse(result["errors"])
+
     def test_absolute_limits_fail_before_steady_state(self):
         result = driver.resource_summary([self.sample(0, driver.RSS_LIMIT + 1, driver.THREAD_LIMIT + 1)])
         self.assertEqual(len(result["errors"]), 2)
