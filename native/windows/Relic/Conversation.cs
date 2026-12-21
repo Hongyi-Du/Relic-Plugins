@@ -641,7 +641,11 @@ public sealed partial class MainWindow
         if (member.Length > 0 && hasLiveRows) stream.Children.Add(() => { var live = new StackPanel(); DrawLive(live); return live; }, key: "live");
         stream.Commit();
         if (atBottom) ScrollToLatest();
-        else if (readingAnchor != null)
+        // A new message at the end leaves every row above it where it is, and
+        // the view with them. Putting the message being read back all the same
+        // undid a scroll that had begun but not yet moved the view: a jump to
+        // the top went back, and no older page came (run 50734372419).
+        else if (readingAnchor != null && stream.MovedByCommit(readingAnchor.Key))
             _ = stream.RestoreReadingAnchorAsync(readingAnchor, chatScroll,
                 () => !closing && !keepLatest && readingRequest == latestRequest && org == readingOrg && member == readingMember,
                 ConversationContentReady);
