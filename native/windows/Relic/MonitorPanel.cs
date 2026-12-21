@@ -57,13 +57,17 @@ public sealed partial class MainWindow
         catch (Exception) { }
     }
 
+    // The timers of the panels call a method of the window. A lambda in the method that opens the panel shares one object
+    // with the other lambdas there, so the timer kept the first panel, with every row of it, for as long as the App ran.
+    private void MonitorTimerTick(object? sender, object args) { if (monitorLists != null) _ = ReadMonitorNow(); }
+
     private async Task OpenMonitor()
     {
         if (api == null) return;
         if (!monitorTimerWired)
         {
             monitorTimerWired = true;
-            monitorTimer.Tick += (_, _) => { if (monitorLists != null) _ = ReadMonitorNow(); };
+            monitorTimer.Tick += MonitorTimerTick;
         }
         var live = new StackPanel { Spacing = 10 }; var usage = new StackPanel { Spacing = 10 };
         var panel = new StackPanel { Spacing = 18, Children = { live, usage }, MinHeight = DialogContentHeight };

@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private SpeechRecognitionEngine? speech;
     private Button? speechButton;
 
-    private async Task Dialog(ContentDialog dialog, bool contentOwnsPadding = false, bool singleSurfaceBackground = false)
+    private async Task<ContentDialogResult> Dialog(ContentDialog dialog, bool contentOwnsPadding = false, bool singleSurfaceBackground = false)
     {
         dialog.Language = words.Language;
         transientFlyout?.Hide();
@@ -58,9 +58,10 @@ public sealed partial class MainWindow
         Windows.Foundation.IAsyncOperation<ContentDialogResult> opening;
         using (PerformanceTrace.Measure("dialog.show.start")) opening = dialog.ShowAsync();
         using (PerformanceTrace.Measure("dialog.show.task")) visibleDialogTask = opening.AsTask();
-        if (await visibleDialogTask == ContentDialogResult.Primary) confirmedDialogs.Add(dialog);
+        var result = await visibleDialogTask;
         if (visibleDialog == dialog) { visibleDialog = null; visibleDialogTask = null; }
         await StopVoice();
+        return result;
     }
     private static T? DialogPart<T>(DependencyObject parent, string name) where T : FrameworkElement
     {
@@ -102,10 +103,8 @@ public sealed partial class MainWindow
     private async Task<bool> Confirm(string message)
     {
         var dialog = new NativeContentDialog { XamlRoot = root.XamlRoot, Title = "Relic", Content = Text(message), PrimaryButtonText = T("common.save"), CloseButtonText = T("common.cancel") };
-        await Dialog(dialog);
-        return confirmedDialogs.Remove(dialog);
+        return await Dialog(dialog) == ContentDialogResult.Primary;
     }
-    private readonly HashSet<ContentDialog> confirmedDialogs = new();
     private void Note(string message, int milliseconds = 3600) => ShowToast(message, milliseconds);
     private StackPanel Stack(params UIElement[] children)
     {
@@ -282,6 +281,10 @@ public sealed partial class MainWindow
                 tab.Icon.Foreground = NavigationPaint(tab.Icon.Foreground, foreground);
             }
         }
+        void EnterNavigation(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+        { if (sender is SelectorBarItem tab && hoveredNavigationItems.Add(tab)) PaintNavigation(); }
+        void LeaveNavigation(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+        { if (sender is SelectorBarItem tab && hoveredNavigationItems.Remove(tab)) PaintNavigation(); }
         body.Loaded += (_, _) => PaintNavigation();
         body.ActualThemeChanged += (_, _) => PaintNavigation();
         var navigationBar = new SelectorBar
@@ -377,8 +380,7 @@ public sealed partial class MainWindow
             navigationBar.Items.Add(tab); tabs.Add(key, (tab, text, icon));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, T(label));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tab, "settings-nav-" + key);
-            tab.PointerEntered += (_, _) => { if (hoveredNavigationItems.Add(tab)) PaintNavigation(); };
-            tab.PointerExited += (_, _) => { if (hoveredNavigationItems.Remove(tab)) PaintNavigation(); };
+            tab.PointerEntered += EnterNavigation; tab.PointerExited += LeaveNavigation;
             navigationBar.SizeChanged += (_, args) => { LayoutFeedback.Note("settings:tab_width", args.NewSize.Width, args.PreviousSize.Width); tab.Width = args.NewSize.Width; };
         }
         // One real selection model owns all navigation rows. Seven independent
@@ -413,7 +415,14 @@ public sealed partial class MainWindow
             await drawing;
             await Dialog(dialog, contentOwnsPadding: true, singleSurfaceBackground: true);
         }
-        finally { root.SizeChanged -= Resize; }
+        finally
+        {
+            root.SizeChanged -= Resize;
+            // These handlers reach the items they are set on. WinUI took each
+            // such pair for in use, and with them the whole closed screen.
+            foreach (var tab in tabs.Values)
+            { tab.Item.PointerEntered -= EnterNavigation; tab.Item.PointerExited -= LeaveNavigation; }
+        }
     }
     private async Task HarnessSettings(StackPanel content)
     {
