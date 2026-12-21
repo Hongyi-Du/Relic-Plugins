@@ -119,6 +119,8 @@ public sealed partial class MainWindow
                         case "member-card": case "member-card-rename": case "member-card-model": case "member-card-avatar-hover":
                             dialog = MemberCard(fixture.Text("member")); break;
                         case "member-edit": dialog = MemberDialog("host", fixture.Text("member")); break;
+                        case "member-edit-claude-desktop": dialog = MemberDialog("host", "designer"); break;
+                        case "member-edit-codex-desktop": dialog = MemberDialog("host", "reviewer"); break;
                         case "forward": dialog = Forward("advisor"); break;
                         case "secretary": dialog = SecretarySetup(); break;
                         case "tasks": dialog = Details("tasks"); break;

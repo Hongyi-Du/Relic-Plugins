@@ -121,13 +121,15 @@ public sealed partial class MainWindow
                 }
                 Row("card.also_in", seats);
             }
-            var modelCell = new StackPanel(); var modelLine = new ActionRow { Spacing = 3 }; var modelLabel = OverviewText((c.Text("model").Length > 0 ? c.Text("model") : T("common.default_model")) + (c.Text("effort").Length > 0 ? " · " + c.Text("effort") : "")); modelLabel.Margin = new Thickness(0, c.Flag("model_editable") ? 3 : 0, 0, 0); modelLine.Children.Add(modelLabel);
+            // A desktop member runs with the app's model, not the seat's: until a turn says which, only the note shows.
+            var modelText = string.Join(" · ", new[] { c.Text("model").Length > 0 || c.Text("surface") == "desktop" ? c.Text("model") : T("common.default_model"), c.Text("effort") }.Where(value => value.Length > 0));
+            var modelCell = new StackPanel(); var modelLine = new ActionRow { Spacing = 3 }; var modelLabel = OverviewText(modelText); modelLabel.Margin = new Thickness(0, c.Flag("model_editable") ? 3 : 0, 0, 0); modelLine.Children.Add(modelLabel);
             if (c.Flag("model_editable"))
             {
                 var changeModel = Ghost(T(editingModel ? "common.collapse" : "common.change"), () => { editingModel = !editingModel; Fill(); return Task.CompletedTask; });
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(changeModel, "member-card-model"); modelLine.Children.Add(changeModel);
             }
-            modelCell.Children.Add(modelLine);
+            if (modelText.Length > 0) modelCell.Children.Add(modelLine);
             if (!c.Flag("model_editable") && c.Text("model_note").Length > 0) { var hint = OverviewText(c.Text("model_note"), 11.5, true); hint.Margin = new Thickness(0, 2, 0, 0); modelCell.Children.Add(hint); }
             if (editingModel && c.Flag("model_editable"))
             {
@@ -355,24 +357,40 @@ public sealed partial class MainWindow
         {
             permission.Items.Clear(); foreach (var value in options.Rows(hostKind.StartsWith("codex") ? "codex_sandboxes" : "claude_modes")) permission.Items.Add(new ComboBoxItem { Content = value.Text(), Tag = value.Text(), FontSize = 12.5 }); SetChoice(permission, config.Text("permission"));
         }
-        FillPermissions();
         var kinds = new Grid { ColumnSpacing = 6, RowSpacing = 6 }; kinds.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); kinds.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        var kindFields = new StackPanel { Spacing = 6 }; kindFields.Children.Add(OverviewText(T("member.where_run"), 12.5, true)); kindFields.Children.Add(kinds);
+        if (!Delivery(config.Text("harness"), config.Text("surface"))) kindFields.Children.Add(OverviewText(T("member.choose_supported_host"), 14, true)); hostFields.Children.Add(kindFields);
+        var modelRow = PairFields(FormLabel("common.model", SettingsVoiceField(hostModel, double.NaN), hostModel), FormLabel("member.effort", effort, effort)); hostFields.Children.Add(modelRow);
+        hostFields.Children.Add(FormLabel("member.work_folder", SettingsVoiceField(folder, double.NaN), folder));
+        var permissionField = FormLabel("member.permission", permission, permission); var environmentRow = PairFields(FormLabel("member.environment", environment, environment), permissionField); hostFields.Children.Add(environmentRow);
+        var desktopNote = OverviewText("", 12.5, true); desktopNote.VerticalAlignment = VerticalAlignment.Bottom; Grid.SetColumn(desktopNote, 1); environmentRow.Children.Add(desktopNote);
+        var env = FormInput(config?["env"] is JsonObject variables ? string.Join("\n", variables.Select(value => value.Key + "=" + value.Value.Text())) : "", T("member.env_placeholder"), multiline: true, mono: true);
+        var envField = FormLabel("member.env_vars", env, env); hostFields.Children.Add(envField);
+        // The desktop app runs a member with its own settings, so the form does not offer the ones it would not follow:
+        // permission and variables, and for Claude the model and effort too (a Codex chat keeps those it started with).
+        void FitKind()
+        {
+            var codex = hostKind.StartsWith("codex"); var desktop = hostKind.EndsWith("/gui");
+            void Offer(FrameworkElement field, FrameworkElement after, bool offered)
+            {
+                var index = hostFields.Children.IndexOf(field);
+                if (offered && index < 0) hostFields.Children.Insert(hostFields.Children.IndexOf(after) + 1, field);
+                else if (!offered && index >= 0) hostFields.Children.RemoveAt(index);
+            }
+            FillPermissions(); Offer(modelRow, kindFields, !desktop || codex); Offer(envField, environmentRow, !desktop);
+            permissionField.Visibility = desktop ? Visibility.Collapsed : Visibility.Visible; desktopNote.Visibility = desktop ? Visibility.Visible : Visibility.Collapsed;
+            desktopNote.Text = T(codex ? "member.desktop_codex" : "member.desktop_claude");
+        }
+        FitKind();
         var hostGroup = "member-host-" + Guid.NewGuid().ToString("N"); var hostIndex = 0;
         foreach (var harness in new[] { "claude-code", "codex" }) foreach (var surface in new[] { "cli", "gui" })
         {
             if (!Delivery(harness, surface)) continue;
             var key = harness + "/" + surface; var label = T(surface == "gui" ? "member.harness_gui" : "member.harness_cli", ("harness", HarnessTitle(harness)));
             var title = FormLabelText(label); title.IsTextSelectionEnabled = false; title.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-            var choice = FormRadio(hostGroup, label, title, key == hostKind, true, () => { hostKind = key; FillPermissions(); });
+            var choice = FormRadio(hostGroup, label, title, key == hostKind, true, () => { hostKind = key; FitKind(); });
             if (hostIndex % 2 == 0) kinds.RowDefinitions.Add(new() { Height = GridLength.Auto }); Grid.SetRow(choice, hostIndex / 2); Grid.SetColumn(choice, hostIndex % 2); kinds.Children.Add(choice); hostIndex++;
         }
-        var kindFields = new StackPanel { Spacing = 6 }; kindFields.Children.Add(OverviewText(T("member.where_run"), 12.5, true)); kindFields.Children.Add(kinds);
-        if (!Delivery(config.Text("harness"), config.Text("surface"))) kindFields.Children.Add(OverviewText(T("member.choose_supported_host"), 14, true)); hostFields.Children.Add(kindFields);
-        hostFields.Children.Add(FormLabel("common.model", SettingsVoiceField(hostModel, double.NaN), hostModel)); hostFields.Children.Add(FormLabel("member.effort", effort, effort)); PairFields(hostFields, (FrameworkElement)hostFields.Children[^2], (FrameworkElement)hostFields.Children[^1]);
-        hostFields.Children.Add(FormLabel("member.work_folder", SettingsVoiceField(folder, double.NaN), folder));
-        hostFields.Children.Add(FormLabel("member.environment", environment, environment)); hostFields.Children.Add(FormLabel("member.permission", permission, permission)); PairFields(hostFields, (FrameworkElement)hostFields.Children[^2], (FrameworkElement)hostFields.Children[^1]);
-        var env = FormInput(config?["env"] is JsonObject variables ? string.Join("\n", variables.Select(value => value.Key + "=" + value.Value.Text())) : "", T("member.env_placeholder"), multiline: true, mono: true);
-        hostFields.Children.Add(FormLabel("member.env_vars", env, env));
         var startNow = true; Button? submit = null;
         string SubmitLabel() => edit != null ? T("common.save") : run == "existing" ? T("member.bind") : run == "app" ? T(secretary ? "member.create_secretary" : "member.create_member") : T(startNow ? "member.create_start" : "member.create_seat_only");
         if (edit == null) hostFields.Children.Add(FormSwitch("member.start_now", startNow, value => { startNow = value; if (submit?.Content is TextBlock label) label.Text = SubmitLabel(); }));
@@ -438,7 +456,11 @@ public sealed partial class MainWindow
                 else
                 {
                     var pair = hostKind.Split('/'); if (pair.Length != 2 || !Delivery(pair[0], pair[1])) throw new ArgumentException(T("member.choose_supported_host"));
-                    await api.Post(Client.Org(target, "/seat"), new { name = nameValue, role = role.Text.Trim(), harness = pair[0], surface = pair[1], model = hostModel.Text.Trim(), effort = Value(effort), folder = folder.Text.Trim(), environment = Value(environment), permission = Value(permission), env = env.Text, start = edit == null && startNow, edit = edit != null });
+                    var seat = new Dictionary<string, object> { ["name"] = nameValue, ["role"] = role.Text.Trim(), ["harness"] = pair[0], ["surface"] = pair[1], ["folder"] = folder.Text.Trim(), ["environment"] = Value(environment), ["start"] = edit == null && startNow, ["edit"] = edit != null };
+                    // What the form does not show is not sent: an edit keeps what the seat has.
+                    if (hostFields.Children.Contains(modelRow)) { seat["model"] = hostModel.Text.Trim(); seat["effort"] = Value(effort); }
+                    if (hostFields.Children.Contains(envField)) { seat["permission"] = Value(permission); seat["env"] = env.Text; }
+                    await api.Post(Client.Org(target, "/seat"), seat);
                     Note(edit != null ? T("member.edit_saved") : startNow ? T("member.starting_first", ("name", nameValue)) : T("member.seat_created"));
                 }
                 dialog.Hide(); if (edit == null) await Select(target, nameValue); else await Refresh();
@@ -457,10 +479,9 @@ public sealed partial class MainWindow
         if (edit == null && !secretary) tabs.Child = DetailsTabs(new[] { ("app", T("member.run_app")), ("host", T("member.run_host")), ("existing", T("member.run_existing")) }, run, DrawMode);
         await DrawMode(run); await FormDialog(dialog, body, 620, run == "existing" ? find : edit != null ? role : name);
     }
-    private static void PairFields(StackPanel container, FrameworkElement first, FrameworkElement second)
+    private static Grid PairFields(FrameworkElement first, FrameworkElement second)
     {
-        var index = container.Children.IndexOf(first); container.Children.Remove(first); container.Children.Remove(second);
         var row = new Grid { ColumnSpacing = 12 }; row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(second, 1); row.Children.Add(first); row.Children.Add(second); container.Children.Insert(index, row);
+        Grid.SetColumn(second, 1); row.Children.Add(first); row.Children.Add(second); return row;
     }
 }

@@ -73,6 +73,8 @@ window.__relicVisual = async (scene, fixture) => {
     case 'member-existing': case 'member-existing-seat-suggestions': await memberDialog({ mode: 'existing' }); break;
     case 'member-card': await openCard(fixture.member, document.querySelector('#chat-head')); break;
     case 'member-edit': await memberDialog({ edit: fixture.member, mode: 'host' }); break;
+    case 'member-edit-claude-desktop': await memberDialog({ edit: 'designer', mode: 'host' }); break;
+    case 'member-edit-codex-desktop': await memberDialog({ edit: 'reviewer', mode: 'host' }); break;
     case 'forward': await forwardDialog('advisor'); break;
     case 'secretary': openSecretarySetup(); break;
     case 'tasks': await openDetails('tasks'); break;
