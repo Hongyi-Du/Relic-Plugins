@@ -909,7 +909,17 @@ class Store:
                 CREATE TABLE IF NOT EXISTS turn_notes(id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, at REAL,
                     text TEXT);
                 CREATE TABLE IF NOT EXISTS desktop_hosts(carrier TEXT PRIMARY KEY, host TEXT NOT NULL, at REAL NOT NULL);
+                CREATE INDEX IF NOT EXISTS activity_by_member ON activity(org_id, member, kind, at);
+                CREATE INDEX IF NOT EXISTS events_by_time ON events(org_id, at);
+                CREATE INDEX IF NOT EXISTS events_by_kind ON events(org_id, kind, member);
+                CREATE INDEX IF NOT EXISTS messages_by_org ON messages(org_id);
             """)
+            # The indexes: these three tables only grow, and without them every look at one organization went through
+            # all of them (100,000 tool calls, 56,000 events and 15,000 messages after two months). Measure every hot
+            # query before changing one: with activity(org_id, member) alone keep-going's look at its seats took five
+            # times as long as without any index, and with events(org_id) alone the organization list three times,
+            # because SQLite then fetches row by row what the longer index holds itself (test_store_indexes checks the
+            # plans).
             # desktop_hosts: the Claude desktop app's own id ("local_...") of a Desktop session that holds a seat, by
             # its session id, as last seen while it ran: the app's session tools name a session by it, and a seat's
             # session that is not running is started by it (claude_desktop.relay_text), whatever it is titled.
