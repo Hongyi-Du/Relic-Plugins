@@ -261,6 +261,16 @@ def seed_sessions(count: int = MONITOR_SESSIONS, now: float | None = None):
     return count
 
 
+def seed_all(folder: Path, seed_value: int = 1729, profile: str = "large"):
+    """Everything a run opens: the organizations, the monitor's sessions and the research project. Keep the chats' tails
+    last: the research project writes messages and notices after seed() measured them."""
+    store, fixture = seed(folder, seed_value, profile)
+    fixture["monitor_sessions"] = seed_sessions()
+    fixture["research"] = seed_research(store, max(fixture["orgs"], key=lambda org: len(org["members"])))
+    add_chat_expectations(store, fixture["orgs"])
+    return store, fixture
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Synthetic native performance runs are CI-only.")
@@ -274,9 +284,7 @@ def main():
     os.environ.update(RELIC_HOME=str(folder / "relic"), RELIC_LANG="zh-CN", CLAUDE_CONFIG_DIR=str(folder / "claude"),
                       CODEX_HOME=str(folder / "codex"))
     from app import web
-    store, fixture = seed(folder, args.seed, args.profile)
-    fixture["monitor_sessions"] = seed_sessions()
-    fixture["research"] = seed_research(store, max(fixture["orgs"], key=lambda org: len(org["members"])))
+    store, fixture = seed_all(folder, args.seed, args.profile)
     app, server = web.serve(0, store)
     fixture.update(port=app.port, token=app.token, instance=app.instance, pid=os.getpid(), home=os.environ["RELIC_HOME"],
                    monkey_trigger=str(folder / "monkey-enabled"), idle_trigger=str(folder / "idle-enabled"),
