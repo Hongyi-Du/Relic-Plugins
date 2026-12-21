@@ -123,6 +123,17 @@ stacks of run 50716441843 (`large`) show who asks for them:
   older messages made tens of megabytes of garbage. `ChatItem` is why it no
   longer does: a page may cost what it adds, not what is already loaded.
 
+Tried and left alone: full collections in one pause instead of in the background
+(`System.GC.Concurrent` off). It looked right, because WinUI holds every thread
+that touches its objects from the start of a collection to its end
+([ReferenceTrackingStarted](https://learn.microsoft.com/windows/windows-app-sdk/api/win32/microsoft.ui.xaml.hosting.referencetracker/nf-microsoft-ui-xaml-hosting-referencetracker-ireferencetrackermanager-referencetrackingstarted)),
+so the window waits for a background collection longer than `pauses_ms` says. But
+there were 54 to 98 percent more of them: a collection that runs in the
+background keeps the next one from starting. One build with either setting, in
+turn on the same machine, six runs each in four phases (run 50734549025): chats
+opened in the same time, a page of older messages took 3 percent longer, and the
+stalls over 100 ms went from 1.3 to 2.7 for the four phases together.
+
 They are most of what is left of long stalls. Six full Windows runs (50718817878,
 50722322017, 50724144281, 50729009152, 50730184806 and 50731632184) had 70 stalls
 over 100 ms, the longest 202 ms; in 45 of them a collection took at least a
