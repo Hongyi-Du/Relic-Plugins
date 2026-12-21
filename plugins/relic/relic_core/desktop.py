@@ -370,6 +370,14 @@ def status(data):
     return ((data.get("thread") or {}).get("status") or {}).get("type")
 
 
+def waits_note(flags, since, title):
+    """The part of a busy error saying that the turn waits for the person (WAITS reads it back): what for, since when
+    (epoch seconds) and in which chat, so that wake can tell the person once."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since)) if isinstance(since, (int, float)) else "?"
+    title = " ".join(str(title or "").split()).replace('"', "'")[:80]
+    return "; it %s: %s since %s, chat \"%s\"" % (WAITS_FOR_PERSON, ",".join(flags), since, title)
+
+
 def busy_error(data):
     """Why a chat cannot take a prompt now: its turn runs, and maybe waits for the person (WAITS: what for, since when
     and which chat, so that wake._settle can tell the person once)."""
@@ -377,10 +385,7 @@ def busy_error(data):
     flags = [str(f) for f in (thread.get("status") or {}).get("activeFlags") or [] if str(f).startswith("waitingOn")]
     text = "the chat %s (%s)" % (BUSY, status(data))
     if flags:
-        since = thread.get("updatedAt")
-        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since)) if isinstance(since, (int, float)) else "?"
-        title = " ".join(str(thread.get("title") or thread.get("id") or "").split()).replace('"', "'")[:80]
-        text += "; it %s: %s since %s, chat \"%s\"" % (WAITS_FOR_PERSON, ",".join(flags), since, title)
+        text += waits_note(flags, thread.get("updatedAt"), thread.get("title") or thread.get("id"))
     return text
 
 
