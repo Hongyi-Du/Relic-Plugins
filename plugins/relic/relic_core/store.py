@@ -288,11 +288,35 @@ GAMES = ("PBZ", "Seer", "VALORANT", "VALORANT-Win64-Shipping", "Hearthstone", "j
 SHELL = ("explorer", "searchhost", "startmenuexperiencehost", "shellexperiencehost")  # the desktop, not a window in use
 LOCK_SCREENS = ("lockapp", "logonui")
 LOCKED_AFTER = 60  # no window in front and no input for this long: the screen is locked
+SMALL_SCREEN = 900  # pixels of the short side: a second screen below this shows readings, nobody watches a film there
+
+
+def _pixels(user32, device):
+    """The width and height of a screen in its current mode, or None. GetMonitorInfo gives a process that is not DPI
+    aware, as Python is, the scaled size: 1280x720 for a Full HD screen at 150 percent."""
+    import ctypes
+    from ctypes import wintypes
+
+    class DEVMODE(ctypes.Structure):
+        _fields_ = [("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD),
+                    ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD), ("dmDriverExtra", wintypes.WORD),
+                    ("dmFields", wintypes.DWORD), ("place", wintypes.DWORD * 4), ("print", ctypes.c_short * 5),
+                    ("dmFormName", wintypes.WCHAR * 32), ("dmLogPixels", wintypes.WORD),
+                    ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD),
+                    ("dmPelsHeight", wintypes.DWORD), ("rest", wintypes.DWORD * 10)]
+
+    user32.EnumDisplaySettingsW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
+    mode = DEVMODE(dmSize=ctypes.sizeof(DEVMODE))
+    if not user32.EnumDisplaySettingsW(device, 0xFFFFFFFF, ctypes.byref(mode)):  # ENUM_CURRENT_SETTINGS
+        return None
+    return mode.dmPelsWidth, mode.dmPelsHeight
 
 
 def _foreground():
     """The window in front: (its process name without .exe, whether it fills its monitor without a title bar (a game,
-    a full-screen video), whether the screen is locked). Windows only."""
+    a full-screen video), whether the screen is locked). A small second screen does not count for the second: the one
+    on a graphics card, a cooler or a case is always filled by its own program, also with nobody there (2026-12-21: MSI
+    LightningPanel on 1280x800; whenever it was in front, the person never seemed to leave). Windows only."""
     import ctypes
     from ctypes import wintypes
     user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
@@ -330,25 +354,28 @@ def _foreground():
     full = False
     rect = wintypes.RECT()
     if lowered not in SHELL and user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        class MONITORINFO(ctypes.Structure):
+        class MONITORINFOEX(ctypes.Structure):
             _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
-                        ("dwFlags", wintypes.DWORD)]
+                        ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
 
         monitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
-        info = MONITORINFO(ctypes.sizeof(MONITORINFO))
+        info = MONITORINFOEX(ctypes.sizeof(MONITORINFOEX))
         if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
             m = info.rcMonitor
             covers = rect.left <= m.left and rect.top <= m.top and rect.right >= m.right and rect.bottom >= m.bottom
             caption = 0x00C00000  # WS_CAPTION: a maximized window keeps it, a game or a full-screen video does not
             full = covers and (user32.GetWindowLongW(hwnd, -16) & caption) != caption
+            if full and not info.dwFlags & 1:  # MONITORINFOF_PRIMARY
+                full = min(_pixels(user32, info.szDevice) or (SMALL_SCREEN,)) >= SMALL_SCREEN
     return name, full, False
 
 
 def presence():
     """Whether the person is at this computer, from the keyboard and mouse and the window in front (the person,
     2026-11-15: 看鼠标、前台): {idle_seconds, foreground, fullscreen, locked, game, at_computer}. A locked screen is
-    away at once; a game or a full-screen window in front counts as at the computer whatever the input. Windows only;
-    elsewhere unknown (at_computer None). RELIC_PRESENCE=here|away sets it (the test suite, a check by hand)."""
+    away at once; a game or a full-screen window in front (not one on a small second screen, see _foreground) counts
+    as at the computer whatever the input. Windows only; elsewhere unknown (at_computer None).
+    RELIC_PRESENCE=here|away sets it (the test suite, a check by hand)."""
     forced = os.getenv("RELIC_PRESENCE", "").strip().lower()
     if forced in ("here", "away"):
         return {"idle_seconds": 0.0 if forced == "here" else float(IDLE_AFTER), "foreground": None,
