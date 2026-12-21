@@ -2219,7 +2219,7 @@
         form.append(h('div', null, h('div', { class: 'dim', style: 'margin-bottom:6px;font-size:12.5px' }, t('member.where_run')), kinds),
           modelRow, models,
           h('label', null, t('member.work_folder'), field(hFolder)), h('div', { class: 'row2' }, h('label', null, t('member.environment'), env), permField, desktopNote),
-          envField, edit ? null : h('label', { class: 'switch' }, start, t('member.start_now')));
+          envField, ...(edit ? [] : [h('label', { class: 'switch' }, start, t('member.start_now'))]));
         submit.textContent = edit ? t('common.save') : (start.checked ? t('member.create_start') : t('member.create_seat_only'));
         start.onchange = () => { submit.textContent = start.checked ? t('member.create_start') : t('member.create_seat_only'); };
       }
