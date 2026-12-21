@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A long group chat shows all of its notices.** Scrolling back through a chat of more than 200 messages skipped the
+  notices that fell between two pages, and never showed the first ones: who founded the organization and who joined it.
+  - **长的群聊不再漏掉通知。** 群聊超过 200 条、往上翻旧消息时，夹在两页之间的通知以前不显示，最早那些（谁创建了组织、谁加入）也
+    一直看不到。现在每条都在。
 - **Relic stays quick as its history grows.** The store kept every message, event and tool call without an index, so each
   look at one organization went through all of them, and the App did so once a second only to see whether anything had
   changed. They are looked up now. With 100,000 tool calls and 56,000 events, about two months of work, opening a small
