@@ -272,7 +272,7 @@ def harness_label(harness, lang=None):
 
 # ---------------------------------------------------------------- organizations
 def org_list(store, lang=None):
-    last = dict(_rows(store, "SELECT org_id, MAX(at) FROM events GROUP BY org_id"))
+    last = dict(_rows(store, "SELECT id, (SELECT MAX(at) FROM events WHERE org_id=orgs.id) FROM orgs"))
     orgs = store.list_orgs()
     names = {o["id"]: o["name"] for o in orgs}
     out = []
@@ -1148,12 +1148,12 @@ def chat(store, org_id, kind="group", member=None, limit=400, before=None, lang=
     # organization notices between the messages (all of them when the whole history fits)
     since = picked[0]["at"] if picked and (before or more) else ""
     until = picked[-1]["at"] if picked and before else None
-    events = _rows(store, "SELECT seq, member, kind, body, at FROM events WHERE org_id=? AND at>=? ORDER BY seq",
-                   (org_id, since))
+    # (+kind: look the organization's events up by time; there are few since the oldest message shown)
+    events = _rows(store, "SELECT seq, member, kind, body, at FROM events WHERE org_id=? AND at>=? AND at<=? AND +kind IN "
+                          "(%s) ORDER BY seq" % ",".join("?" * len(NOTICE_KINDS)),
+                   (org_id, since, until or "9999") + NOTICE_KINDS)
     notices = []
     for seq, who, k, body, at in events:
-        if k not in NOTICE_KINDS or (until and at > until):
-            continue
         text = notice_text(org, {"member": who, "kind": k, "body": json.loads(body or "{}")}, lang, store)
         if text:
             notices.append({"id": "e%d" % seq, "type": "notice", "text": text, "at": at, "seq": seq})
