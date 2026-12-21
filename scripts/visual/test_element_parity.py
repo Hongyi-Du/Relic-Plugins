@@ -604,10 +604,10 @@ class MatrixReportTests(unittest.TestCase):
             partial.putpixel((10, 10), (27, 27, 26, 255)); partial.save(path)
             self.assertEqual([], image_info(path, "macos", viewport))
 
-    def test_full_matrix_requires_exact_672_cases(self):
+    def test_full_matrix_requires_exact_696_cases(self):
         spec = json.loads((Path(__file__).parent / "scenes.json").read_text(encoding="utf-8"))
         cases = expected_cases(spec, "full")
-        self.assertEqual(len(cases), 672)
+        self.assertEqual(len(cases), 696)
         self.assertIn("en-US-dark-1024x700-settings-navigation-hover", cases)
         self.assertIn("en-US-dark-1024x700-menu-help", cases)
         self.assertIn("zh-CN-light-1440x900-quick-start", cases)
