@@ -740,7 +740,8 @@ public sealed partial class MainWindow
 
     // The monitor and the research workbench open first and are filled over some frames once their data arrives.
     private bool MonitorDrawn => monitorData["agents"] != null && monitorLists is { Drawn: true } lists && lists.Count(0) > 0;
-    private bool ResearchDrawn => researchView["sections"] is JsonArray && researchLists is { Drawn: true };
+    // An organization without a research project only has a line that says so: the random clicks open the workbench there too.
+    private bool ResearchDrawn => researchLatest.Length > 0 && researchLists is { Drawn: true };
     private static async Task WaitUntilDrawn(string dialog, Func<bool> drawn)
     {
         var waited = Stopwatch.StartNew();
