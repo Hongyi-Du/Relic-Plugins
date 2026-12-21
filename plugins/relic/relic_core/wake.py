@@ -397,8 +397,10 @@ def waits_text(member, waits, claude=False):
              "waitingOnUserInput": i18n.t("wake.waiting_on_input")}
     what = " / ".join(names.get(f, f) for f in flags.split(","))
     when = central(epoch(since)) if epoch(since) else since
-    return i18n.t("wake.claude_waits_for_person" if claude else "wake.waits_for_person",
-                  member=member, title=title, since=when, what=what)
+    given = {"member": member, "title": title, "since": when, "what": what}
+    if claude:
+        return i18n.t("wake.claude_waits_for_person", **given)
+    return i18n.t("wake.waits_for_person", **given)
 
 
 def _tell_waits(store, db, org_id, member, mine, error):
