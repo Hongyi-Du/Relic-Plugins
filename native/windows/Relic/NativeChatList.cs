@@ -70,6 +70,7 @@ internal sealed class NativeChatList : Grid
     private readonly Dictionary<string, string> identities = [];
     private readonly Queue<BuildWork> builds = [];
     private readonly DispatcherTimer pump = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private bool roundQueued;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private Position? position;
     private int revision, committed = -1, completionQueued;
@@ -382,7 +383,30 @@ internal sealed class NativeChatList : Grid
         host.Child = null; host.Tag = entry.Row; host.MinHeight = entry.Row.Estimate;
         host.Margin = new Thickness(0, 0, 0, spacing);
         builds.Enqueue(new(host, entry, entry.Version)); Interlocked.Increment(ref pendingBuilds);
+        QueueRound();
+    }
+
+    // Rows are built in rounds: one on every tick of the pump, and in between
+    // the next one as soon as the UI thread has nothing else to do. The pump
+    // alone made them wait: XAML raises its ticks with its frames, and a screen
+    // of fourteen one-line messages took four rounds, 150 ms of its 839 ms
+    // waiting (run 50706970331, 30-50 ms a frame). The rounds in between have
+    // low priority. At normal priority a chain of them let no window message
+    // through until it ended, input included, nor the position check (measured
+    // with a message-only window: none of the messages of a 20 ms timer in
+    // 600 ms; at low priority each came through after one round at most).
+    private void QueueRound()
+    {
+        if (builds.Count == 0) return;
         if (!pump.IsEnabled) pump.Start();
+        if (roundQueued) return;
+        roundQueued = dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            roundQueued = false;
+            if (builds.Count == 0) return;
+            try { BuildNext(); }
+            finally { QueueRound(); }
+        });
     }
 
     private void Release(Border host)
@@ -430,8 +454,8 @@ internal sealed class NativeChatList : Grid
     // rows read the first built one further down while the row above it was
     // still unbuilt; that row then grew 70 px and moved it. Without them, a
     // view of unbuilt rows had no anchor at all and the page opened at its
-    // first row.
-    internal VirtualRows.ReadingAnchor? ReadVisibleAnchor(ScrollViewer viewport)
+    // first row. With drawn, only a row whose content is on the page counts.
+    internal VirtualRows.ReadingAnchor? ReadVisibleAnchor(ScrollViewer viewport, bool drawn = false)
     {
         // Everything inserted goes above every row in view, so keeping any one
         // of them in place keeps them all. Take the first row that starts in
@@ -443,7 +467,7 @@ internal sealed class NativeChatList : Grid
         foreach (var (host, binding) in mounted)
         {
             // A container just placed for another row may not have moved there yet.
-            if (binding.Entry.Row.Key is not { } key || !(ReadyHost(host) || PlacedHost(host))) continue;
+            if (binding.Entry.Row.Key is not { } key || !(ReadyHost(host) || !drawn && PlacedHost(host))) continue;
             // Paging controls and date separators may disappear when older
             // data arrives. Preserve a real timeline item the person reads.
             if (!key.StartsWith("message:", StringComparison.Ordinal)

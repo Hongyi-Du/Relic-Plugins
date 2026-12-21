@@ -409,18 +409,17 @@ public sealed partial class MainWindow
         var expectedAnchorPage = -1;
         VirtualRows.ReadingAnchor? expectedReadingAnchor = null;
         var observedAnchorCases = 0;
-        void ObserveReadingAnchor()
-        {
-            if (expectedAnchorPage == chatPages && loadingOlder && chatScroll.VerticalOffset < 32)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
-        }
+        var insertionObserved = false;
         void ObserveItemsReplacing()
         {
-            // A far scroll may initially expose only unmaterialized hosts.
-            // Observe the actual old content immediately before its replacement,
-            // without creating a row or steering the product's scroll state.
-            if (expectedAnchorPage >= 0 && chatPages == expectedAnchorPage + 1 && loadingOlder)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
+            // What the person can read right before the older page goes in, and
+            // where: the first message drawn in the view. A row that is still
+            // an empty place with an estimated height is not that. Taking one,
+            // seen when the view had just reached the top, compared the place
+            // after the insertion with one that no message ever had.
+            if (insertionObserved || expectedAnchorPage < 0 || chatPages != expectedAnchorPage + 1 || !loadingOlder) return;
+            insertionObserved = true;
+            expectedReadingAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true);
         }
         var diagnostics = new JsonObject(); var checkpoints = new JsonArray(); var inputEvents = new JsonArray();
         diagnostics["checkpoints"] = checkpoints; diagnostics["events"] = inputEvents;
@@ -489,7 +488,6 @@ public sealed partial class MainWindow
                 if (chatScroll.VerticalOffset < 32) topWheelEvents++;
             }
             ObserveWheel("chatScroll", args);
-            ObserveReadingAnchor();
         };
         Microsoft.UI.Xaml.Input.PointerEventHandler rootWheel = (_, args) => { rootWheelEvents++; ObserveWheel("root", args); };
         Microsoft.UI.Xaml.Input.KeyEventHandler endKey = (_, args) =>
@@ -505,7 +503,6 @@ public sealed partial class MainWindow
             if (args.IsIntermediate) return;
             viewEvents++;
             if (chatScroll.VerticalOffset < 32) topEvents++;
-            ObserveReadingAnchor();
             if (inputEvents.Count < 16) inputEvents.Add(new JsonObject { ["event"] = "ViewChanged", ["vertical_offset"] = chatScroll.VerticalOffset,
                 ["keep_latest"] = keepLatest, ["loading_older"] = loadingOlder });
         };
@@ -528,8 +525,7 @@ public sealed partial class MainWindow
                     await Task.Delay(20);
                 }
             }
-            long[] MessageIds() => messages.Where(row => row.Text("type") == "message")
-                .Select(row => long.TryParse(row.Text("id"), out var id) ? id : 0).Where(id => id > 0).Distinct().ToArray();
+            long[] MessageIds() => messages.Where(item => item.Type == "message").Select(item => item.Number).Where(id => id > 0).Distinct().ToArray();
             async Task<JsonObject> Boundary(bool bottom)
             {
                 if (bottom)
@@ -632,7 +628,7 @@ public sealed partial class MainWindow
             while (chatMore)
             {
                 var beforeIds = MessageIds(); var beforePages = chatPages; var beforeViews = viewEvents; var beforeWheels = wheelEvents;
-                expectedAnchorPage = beforePages; expectedReadingAnchor = null;
+                expectedAnchorPage = beforePages; expectedReadingAnchor = null; insertionObserved = false;
                 var alreadyAtTop = chatScroll.VerticalOffset <= 1;
                 if (alreadyAtTop)
                 {
@@ -660,7 +656,7 @@ public sealed partial class MainWindow
                     observedAnchorCases++;
                     anchorObservation = new JsonObject { ["observed"] = true, ["key"] = expectedAnchor.Key,
                         ["before_viewport_top"] = expectedAnchor.ViewportTop, ["after_viewport_top"] = restoredAnchor.ViewportTop,
-                        ["source"] = "Actual old message during scroll or immediately before ItemsSource replacement" };
+                        ["source"] = "First message drawn in the view right before the older page went in" };
                 }
                 else anchorObservation = new JsonObject { ["observed"] = false,
                     ["reason"] = "No drawn message intersected the viewport before replacement; placeholders are not reading anchors" };
@@ -755,7 +751,7 @@ public sealed partial class MainWindow
 
     private async Task RunPerformanceScenario()
     {
-        var actions = new List<JsonObject>(); var errors = new List<string>();
+        var actions = new List<string>(); var errors = new List<string>();
         // The toolbar's template clip must not move into its commands (see NativeToolbar): a delta cut the top of
         // every command and count badge at every scale.
         if (Math.Abs(toolbar.TemplateSettings.CompactVerticalDelta) > .5)
@@ -918,11 +914,13 @@ public sealed partial class MainWindow
                 record["elapsed_ms"] = clock.Elapsed.TotalMilliseconds;
                 record["finished_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 record["realized_chat_rows"] = stream.Realized;
-                actions.Add(record);
                 // Preserve completed and failed action evidence even if the
-                // external watchdog stops a later action in this phase.
-                await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.json"),
-                    JsonSerializer.Serialize(new { phase, actions, errors, random_seconds = randomSeconds, random_actions = randomActions }));
+                // external watchdog stops a later action in this phase. One line
+                // for each, kept as text: writing them all again after every
+                // action (1.2 MB after 269 switches) and keeping them as objects
+                // put the scenario's own growth on the heap it measures.
+                var line = record.ToJsonString(); actions.Add(line);
+                await System.IO.File.AppendAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.jsonl"), line + "\n");
             }
         }
         try
@@ -964,7 +962,8 @@ public sealed partial class MainWindow
             performanceCancellation!.Cancel();
             try { await performanceProbe!; } catch (OperationCanceledException) { }
             await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-complete.json"),
-                JsonSerializer.Serialize(new { phase, actions, errors, max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
+                JsonSerializer.Serialize(new { phase, actions = actions.Select(line => JsonNode.Parse(line)), errors,
+                    max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
                     titlebar_layout_notifications = titlebarLayoutNotifications, titlebar_layout_measurements = titlebarLayoutMeasurements,
                     random_seconds = randomSeconds, random_actions = randomActions, seed = int.Parse(performanceManifest!.Text("seed")) }));
         }

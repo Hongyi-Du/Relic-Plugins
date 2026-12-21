@@ -500,6 +500,20 @@ class IdleThreadObservation(unittest.TestCase):
         self.assertEqual(row["hwnd"], 777)
 
 
+class ActionLines(unittest.TestCase):
+    def test_actions_of_a_stopped_phase_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            driver.keep_actions(output, "monkey")  # nothing written yet
+            self.assertEqual(list(output.iterdir()), [])
+            (output / "performance-actions.jsonl").write_text(
+                '{"id": "monkey-0", "passed": true}\n{"id": "monkey-1", "passed": false, "error": "点不到"}\n{"id": "monk', encoding="utf-8")
+            driver.keep_actions(output, "monkey")
+            kept = json.loads((output / "performance-actions.json").read_text(encoding="utf-8"))
+        self.assertEqual([a["id"] for a in kept["actions"]], ["monkey-0", "monkey-1"])
+        self.assertEqual((kept["phase"], kept["errors"]), ("monkey", ["点不到"]))
+
+
 class WatchdogPolicy(unittest.TestCase):
     def sample(self, second, rss=100 * 1048576, threads=30):
         return {"elapsed_seconds": second, "rss_bytes": rss, "threads": threads,
@@ -523,6 +537,14 @@ class WatchdogPolicy(unittest.TestCase):
         errors = driver.resource_summary(rows)["errors"]
         self.assertTrue(any("RSS keeps climbing" in error for error in errors))
         self.assertTrue(any("thread count keeps climbing" in error for error in errors))
+
+    def test_memory_that_is_given_back_is_not_growth(self):
+        # the largest chat's whole history, loaded late in the second window and given back late in the third
+        rows = [self.sample(second, (300 + (150 if 100 <= second < 140 else 0) + (50 if second >= 140 else 0)) * 1048576)
+                for second in range(181)]
+        result = driver.resource_summary(rows)
+        self.assertEqual([w["rss_bytes"] // 1048576 for w in result["steady_windows"]], [300, 450, 450])
+        self.assertFalse(result["errors"])
 
     def test_absolute_limits_fail_before_steady_state(self):
         result = driver.resource_summary([self.sample(0, driver.RSS_LIMIT + 1, driver.THREAD_LIMIT + 1)])

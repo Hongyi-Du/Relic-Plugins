@@ -92,6 +92,24 @@ publish without that batching, and exit flushes the last record. `sequence`
 counts published records while `pings` counts actual UI replies. No CPU time
 is subtracted, and no responsiveness or resource limit is adjusted.
 
+## Garbage collections of the Windows App
+
+`timings.jsonl` has one `gc.collection` line for each, with its pauses. The call
+stacks of run 50716441843 (`large`) show who asks for them:
+
+- The App's own allocations.
+- C#/WinRT: each managed reference to a native object reports 1,000 bytes of
+  memory pressure, and .NET collects the whole heap after about 4,200 of them,
+  however small it is ([CsWinRT issue 2594](https://github.com/microsoft/CsWinRT/issues/2594)).
+  That is one collection for every other click. Their pauses are 1.3 to 3.7
+  percent of the time chats take to open, at most 74 ms in one opening (run
+  50710809630), so the App does nothing about them.
+- XAML looks at the process's memory every 50 frames and forces a blocking
+  collection when it has grown by 50 MiB (`CCoreServices::TrackMemory`). In
+  `history` those took 129 ms (median) and up to 254 ms, because every page of
+  older messages made tens of megabytes of garbage. `ChatItem` is why it no
+  longer does: a page may cost what it adds, not what is already loaded.
+
 ## Changes for the clients
 
 - 2026-11-02: Optional manual CI `phase`/`client` selectors provide smaller

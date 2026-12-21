@@ -133,7 +133,7 @@ public sealed partial class MainWindow
                         case "quote": Quote(Display(fixture.Text("member")), fixture.Text("quote")); break;
                         case "mention": editor.Text = "@"; editor.SelectionStart = 1; MentionMenu(); break;
                         case "digest": digest = fixture["digest"]!.DeepClone(); digestOpen = true; DrawConversation(); break;
-                        case "plain": foreach (var item in messages) plain[PlainKey(item.Text("id"))] = fixture.Text("plain"); plainMode = true; DrawConversation(); plainTimer.Stop(); break;
+                        case "plain": foreach (var item in messages) plain[PlainKey(item.Id)] = fixture.Text("plain"); plainMode = true; DrawConversation(); plainTimer.Stop(); break;
                         case "quick-start": org = ""; orgs.Clear(); snap = new JsonObject(); DrawToolbar(); DrawSidebar(); DrawConversation(); DrawDetail(); break;
                         default: throw new InvalidOperationException("Unimplemented visual scene: " + scene);
                     }

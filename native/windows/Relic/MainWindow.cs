@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private readonly Words words = new();
     private Client? api;
-    private JsonArray orgs = new(), messages = new();
+    private JsonArray orgs = new();
+    private IReadOnlyList<ChatItem> messages = [];
     private readonly CopyInbox copyInbox = new();
     private JsonArray copies => copyInbox.Items;
     private JsonNode snap = new JsonObject(), preferences = new JsonObject();
@@ -436,13 +437,19 @@ public sealed partial class MainWindow : Window
                 // reading at the top vanished, then came back above the next page.
                 var keepShown = olderHistory || (loadingOlder || !keepLatest)
                     && ReachesShown(loadedMessages, chat.Rows("items"), chat.Flag("more"));
-                var mergedMessages = keepShown ? await Task.Run(() => Transcript.MergeMessages(loadedMessages, chat.Rows("items")), lifetime.Token) : chat.Rows("items");
+                IReadOnlyList<ChatItem> Taken(IReadOnlyList<ChatItem> shown)
+                {
+                    var read = ChatItem.From(chat.Rows("items"), shown);
+                    return keepShown ? ChatItem.Merge(shown, read) : read;
+                }
+                // A chat that opens shows nothing yet, so there is nothing to compare: its click does not wait for a worker.
+                var mergedMessages = loadedMessages.Count == 0 ? Taken(loadedMessages) : await Task.Run(() => Taken(loadedMessages), lifetime.Token);
                 // An older page can arrive while the merge runs on a worker;
                 // committing the merge of the list as it was dropped that page.
                 while (org == selectedOrg && member == selectedMember && !ReferenceEquals(messages, loadedMessages))
                 {
                     loadedMessages = messages;
-                    mergedMessages = keepShown ? await Task.Run(() => Transcript.MergeMessages(loadedMessages, chat.Rows("items")), lifetime.Token) : chat.Rows("items");
+                    mergedMessages = await Task.Run(() => Taken(loadedMessages), lifetime.Token);
                 }
                 if (org != selectedOrg || member != selectedMember) { pending = true; return; }
                 messages = mergedMessages;
@@ -482,17 +489,15 @@ public sealed partial class MainWindow : Window
                 // names, avatars and header state), not other organizations'
                 // summaries. Keep those independent sidebar updates out of it.
                 var snapshotChanged = !JsonNode.DeepEquals(oldSnap, nextSnap);
-                var chatChanged = snapshotChanged || !JsonNode.DeepEquals(oldMessages, nextMessages)
+                var chatChanged = snapshotChanged || !ChatItem.Same(oldMessages, nextMessages)
                     || !JsonNode.DeepEquals(oldConversation, nextConversation) || !JsonNode.DeepEquals(oldLive, nextLive);
                 return (
                     Side: !JsonNode.DeepEquals(oldOrgs, nextOrgs) || snapshotChanged,
                     Chat: chatChanged,
                     Detail: snapshotChanged || !JsonNode.DeepEquals(oldThread, nextThread),
-                    Identities: chatChanged ? MessagePresentationIdentities(nextMessages) : null,
                     MemberIdentity: snapshotChanged ? MemberPresentationIdentity(nextSnap) : null);
             }, lifetime.Token);
             if (org != selectedOrg || member != selectedMember) { pending = true; return; }
-            if (changes.Identities != null) messagePresentationIdentities = changes.Identities;
             if (changes.MemberIdentity != null) memberPresentationIdentity = changes.MemberIdentity;
             var viewChanged = renderedView != org + "/" + member;
             var organizationChanged = !renderedView.StartsWith(org + "/", StringComparison.Ordinal);
@@ -541,7 +546,7 @@ public sealed partial class MainWindow : Window
         conversationPreparation?.Cancel();
         transientFlyout?.Hide();
         await StopVoice();
-        RememberChat(); var different = org != id; org = id; member = who; conversation = new JsonObject(); liveData = new JsonObject(); messages = new JsonArray();
+        RememberChat(); var different = org != id; org = id; member = who; conversation = new JsonObject(); liveData = new JsonObject(); messages = [];
         olderHistory = false; chatPages = 1;
         if (different) { digest = new JsonObject(); threadId = ""; if (pane == "thread") pane = previousPane; directory = ""; workspaceMember = ""; }
         RestoreChat(); if (!fromHistory) PushHistory();
@@ -629,11 +634,11 @@ public sealed partial class MainWindow : Window
     // Whether a chat's newest page still reaches back to the messages shown
     // (or holds the chat's start), so adding it to them leaves no gap. After a
     // long absence it may not; the page then replaces them, as when following.
-    private static bool ReachesShown(JsonArray shown, JsonArray newest, bool more)
+    private static bool ReachesShown(IReadOnlyList<ChatItem> shown, JsonArray newest, bool more)
     {
         long? shownNewest = null, pageOldest = null;
-        foreach (var row in shown)
-            if (long.TryParse(row.Text("id"), out var id) && (shownNewest == null || id > shownNewest)) shownNewest = id;
+        foreach (var item in shown)
+            if (item.Number > 0 && (shownNewest == null || item.Number > shownNewest)) shownNewest = item.Number;
         foreach (var row in newest)
             if (long.TryParse(row.Text("id"), out var id) && (pageOldest == null || id < pageOldest)) pageOldest = id;
         return !more || shownNewest == null || pageOldest == null || pageOldest <= shownNewest;

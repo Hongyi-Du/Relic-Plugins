@@ -18,8 +18,9 @@ public class ContractTests
     {
         var older = JsonNode.Parse("[{\"id\":\"e1\",\"type\":\"notice\",\"at\":\"2026-01-01\"},{\"id\":1,\"type\":\"message\",\"at\":\"2026-01-01\",\"body\":\"old\"}]")!.AsArray();
         var latest = JsonNode.Parse("[{\"id\":1,\"type\":\"message\",\"at\":\"2026-01-01\",\"body\":\"new\"},{\"id\":2,\"at\":\"2026-01-02\"}]")!.AsArray();
-        var merged = Transcript.MergeMessages(older, latest);
-        Assert.Equal(3, merged.Count); Assert.Equal("e1", merged[0].Text("id")); Assert.Equal("new", merged[1].Text("body"));
+        var shown = ChatItem.From(older, []);
+        var merged = ChatItem.Merge(shown, ChatItem.From(latest, shown));
+        Assert.Equal(["e1", "1", "2"], merged.Select(item => item.Id)); Assert.Equal("new", merged[1].Node.Text("body"));
         Assert.Equal("old", older[1].Text("body"));
     }
     [Fact] public void TheWordListNamesEachCharacterItCanShowOnce()
