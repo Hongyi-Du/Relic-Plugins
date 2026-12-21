@@ -52,7 +52,7 @@ public sealed partial class MainWindow
     private Button FormAction(string label, Func<Task> action, bool primary = false)
     {
         var button = OverviewAction(label, action, primary); button.Height = 32; button.Padding = new Thickness(13, 0, 13, 0); button.CornerRadius = new CornerRadius(9);
-        var text = (TextBlock)button.Content; text.FontSize = 13; text.FontWeight = FontWeights.SemiBold; text.LineHeight = 20.8;
+        var text = (TextBlock)button.Content; text.FontSize = 13; text.FontWeight = WeightOf(label, 600); text.LineHeight = 20.8;
         return button;
     }
     private StackPanel FormSwitch(string key, bool value, Action<bool> changed)
