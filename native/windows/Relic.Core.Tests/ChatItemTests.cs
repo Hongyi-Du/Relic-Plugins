@@ -4,6 +4,12 @@ using Xunit;
 
 namespace Relic.Core.Tests;
 
+// One test here measures the memory of the whole process, so nothing else may run beside it: xUnit runs this after the
+// other tests. Beside them it once counted 5.2 MB of theirs (run 50721539513).
+[CollectionDefinition("Alone", DisableParallelization = true)]
+public sealed class Alone;
+
+[Collection("Alone")]
 public sealed class ChatItemTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 20, 9, 0, 0, TimeSpan.Zero);

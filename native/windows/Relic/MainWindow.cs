@@ -306,10 +306,10 @@ public sealed partial class MainWindow : Window
         if (refreshing) { ScheduleSidebar(); return; }
         var fresh = (await api.Get("/api/orgs")).Rows();
         if (closing) return;
-        var current = orgs;
+        var current = comparedOrgs;
         if (await Task.Run(() => JsonNode.DeepEquals(current, fresh), lifetime.Token)) return;
-        if (refreshing || !ReferenceEquals(orgs, current)) { ScheduleSidebar(); return; }
-        orgs = fresh;
+        if (refreshing || !ReferenceEquals(comparedOrgs, current)) { ScheduleSidebar(); return; }
+        orgs = comparedOrgs = fresh;
         using (PerformanceTrace.Measure("DrawSide")) DrawSide();
     }
     // What a message row shows of the members: who they are and how they look, never what they are doing now. A
@@ -335,7 +335,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var selectedOrg = org; var selectedMember = member;
-            var oldOrgs = orgs; var oldSnap = snap; var oldMessages = messages;
+            var oldOrgs = comparedOrgs; var oldSnap = comparedSnap; var oldMessages = messages;
             var oldConversation = conversation; var oldLive = liveData; var oldThread = threadData;
             // These reads have no dependency on one another. Keep one bounded
             // refresh in flight, but do not serialize its HTTP round trips.
@@ -498,6 +498,7 @@ public sealed partial class MainWindow : Window
                     MemberIdentity: snapshotChanged ? MemberPresentationIdentity(nextSnap) : null);
             }, lifetime.Token);
             if (org != selectedOrg || member != selectedMember) { pending = true; return; }
+            comparedOrgs = nextOrgs; comparedSnap = nextSnap;
             if (changes.MemberIdentity != null) memberPresentationIdentity = changes.MemberIdentity;
             var viewChanged = renderedView != org + "/" + member;
             var organizationChanged = !renderedView.StartsWith(org + "/", StringComparison.Ordinal);
@@ -514,32 +515,48 @@ public sealed partial class MainWindow : Window
             { if (timed) PerformanceTrace.Count("refresh.draw_superseded", 1); pending = true; return; }
             // Overview is organization data. A private-chat selection changes
             // its sidebar highlight, not its member/task/protocol controls.
-            var detailChanged = changes.Detail || organizationChanged || presentationChanged || (viewChanged && pane != "overview");
+            detailPending |= changes.Detail || organizationChanged || presentationChanged || (viewChanged && pane != "overview");
+            detailDataPending |= changes.Detail;
             renderedView = org + "/" + member;
             renderedPresentationVersion = currentPresentation;
             // The chat comes first. The inspector fills in once the chat has settled, apart from this refresh, so its
             // rows never sit in front of the chat the person asked for and the next click never waits for them.
-            if (detailChanged) _ = Run(() => DrawDetailAfterChat(selectedOrg, selectedMember, changes.Detail));
+            if (detailPending && detailWaiting != renderedView) _ = Run(() => DrawDetailAfterChat(selectedOrg, selectedMember));
         }
         finally { refreshing = false; completed.TrySetResult(); if (pending) Schedule(); MonitorTick(); }
     }
+    // What the last refresh compared that went on to draw. A click makes a refresh stale after it has read new data and
+    // before it draws them; compared with those data the next refresh found nothing new and left the old on the screen.
+    private JsonArray comparedOrgs = new();
+    private JsonNode comparedSnap = new JsonObject();
+    // The right panel waits for the chat, and a click meanwhile drops that drawing. What it still has to show stays
+    // noted until it is drawn, and the refresh of the click asks for it again. An organization whose member was clicked
+    // before the panel was drawn kept an empty panel, or the one of the organization before.
+    private bool detailPending, detailDataPending;
+    private string detailWaiting = ""; // the chat that the latest of these drawings waits for
     private int detailRequest;
-    private async Task DrawDetailAfterChat(string selectedOrg, string selectedMember, bool detailData)
+    private async Task DrawDetailAfterChat(string selectedOrg, string selectedMember)
     {
-        var request = ++detailRequest;
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        await YieldPresentation();  // at least one frame between the chat and the inspector
-        while (!closing && request == detailRequest && waited.Elapsed < TimeSpan.FromSeconds(1)
-            && !(ConversationContentReady() && (!keepLatest || stream.IsLastPositionSettled)))
-            await YieldPresentation();
-        // Let the ready chat present itself first. The inspector's text
-        // preparation began in the same turn the chat became ready, and the
-        // chat counted as still preparing past its one-second open.
-        if (ConversationContentReady()) { await YieldPresentation(); await YieldPresentation(); }
+        var request = ++detailRequest; detailWaiting = selectedOrg + "/" + selectedMember;
+        try
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            await YieldPresentation();  // at least one frame between the chat and the inspector
+            while (!closing && request == detailRequest && waited.Elapsed < TimeSpan.FromSeconds(1)
+                && !(ConversationContentReady() && (!keepLatest || stream.IsLastPositionSettled)))
+                await YieldPresentation();
+            // Let the ready chat present itself first. The inspector's text
+            // preparation began in the same turn the chat became ready, and the
+            // chat counted as still preparing past its one-second open.
+            if (ConversationContentReady()) { await YieldPresentation(); await YieldPresentation(); }
+        }
+        finally { if (request == detailRequest) detailWaiting = ""; }
         if (closing || request != detailRequest || org != selectedOrg || member != selectedMember) return;
+        var newData = detailDataPending;
+        detailPending = detailDataPending = false;
         using (PerformanceTrace.Measure("DrawDetail")) DrawDetail();
-        if (pane == "workspace" && detailData) await Workspace();
-        if (refreshChart != null && detailData) await refreshChart();
+        if (pane == "workspace" && newData) await Workspace();
+        if (refreshChart != null && newData) await refreshChart();
     }
     private async Task Select(string id, string who = "", bool fromHistory = false)
     {

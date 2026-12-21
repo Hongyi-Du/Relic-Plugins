@@ -749,6 +749,23 @@ public sealed partial class MainWindow
         }
     }
 
+    // The largest text of the overview in the right panel is the name of the organization it shows. The panel is drawn
+    // after the chat; one drawn for the organization before, or not at all, is what a click in between left there.
+    private async Task<double> WaitForOverviewOf(string organization)
+    {
+        var name = orgs.First(item => item.Text("id") == organization).Text("name");
+        if (!panelOpen) await TogglePanel(); // opening a chat closes it in a narrow window
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            var shown = PerformanceElements(detail).OfType<TextBlock>().MaxBy(text => text.FontSize)?.Text ?? "";
+            if (shown == name) return waited.Elapsed.TotalMilliseconds;
+            if (waited.Elapsed > TimeSpan.FromSeconds(3))
+                throw new TimeoutException("The right panel shows '" + shown + "' after a member of " + organization + " was opened, not '" + name + "'");
+            await Task.Delay(20);
+        }
+    }
+
     private async Task RunPerformanceScenario()
     {
         var actions = new List<string>(); var errors = new List<string>();
@@ -790,6 +807,12 @@ public sealed partial class MainWindow
                 case "private":
                     if (MeasuresChatOpening) await ExerciseOpenChat(step, record);
                     else await Select(step.Text("org"), step.Text("member"));
+                    break;
+                case "quick-member":
+                    // A person who knows whom to write to opens the organization and clicks the member at once.
+                    await SetPane("overview");
+                    await Select(step.Text("org")); await Select(step.Text("org"), step.Text("member"));
+                    record["panel_ms"] = Math.Round(await WaitForOverviewOf(step.Text("org")));
                     break;
                 case "idle": await ExerciseIdle(step, record); break;
                 case "pane": await SetPane(step.Text("pane")); break;
