@@ -6,11 +6,10 @@ namespace Relic.Core;
 // Inputs are a captured, read-only server response and copied local state.
 // Preparing a timeline must not read a window, mutable preferences or controls.
 public sealed record ConversationPresentationInput(
-    string Organization, string Member, JsonArray Messages, JsonNode Snapshot,
+    string Organization, string Member, IReadOnlyList<ChatItem> Messages, JsonNode Snapshot,
     JsonNode Transcript, JsonNode Live, ConversationPresentationWords Words,
     DateTime Today, bool PlainMode, IReadOnlySet<string> PlainOne,
-    IReadOnlyDictionary<string, string> Plain, IReadOnlySet<string> PlainFailed,
-    IReadOnlyDictionary<string, string> MessageIdentities);
+    IReadOnlyDictionary<string, string> Plain, IReadOnlySet<string> PlainFailed);
 
 public sealed record ConversationPresentationWords(string Language, string Today, string Yesterday,
     string HumanName, string AutoWoken, string SeatBriefing, string ParentSession, string TaskFrom);
@@ -25,32 +24,30 @@ public static class ConversationPresentation
     {
         cancellation.ThrowIfCancellationRequested();
         var rows = new List<ConversationPresentationRow>();
-        string day = ""; JsonNode? previous = null; var ordinal = 0;
+        DateTime? day = null; ChatItem? previous = null; var ordinal = 0;
         foreach (var item in Items(input, cancellation))
         {
             cancellation.ThrowIfCancellationRequested();
-            var id = item.Text("id"); var type = item.Text("type"); var at = item.Text("at");
-            var key = id.Length > 0 ? (type == "message" ? "message:" : "item:") + id
-                : "transcript:" + at + ":" + type + ":" + ordinal;
+            var key = item.Id.Length > 0 ? (item.Type == "message" ? "message:" : "item:") + item.Id
+                : "transcript:" + item.At + ":" + item.Type + ":" + ordinal;
             ordinal++;
-            var date = DateTimeOffset.TryParse(at, out var parsed) ? parsed.LocalDateTime.Date.ToString("yyyy-MM-dd") : "";
             string? separator = null;
-            if (date != day && date.Length > 0)
+            if (item.Time is { } time)
             {
-                separator = When(parsed, input.Words, input.Today); day = date; previous = null;
+                var date = time.LocalDateTime.Date;
+                if (date != day) { separator = When(time, input.Words, input.Today); day = date; previous = null; }
+                else if (previous?.Time is { } prior && time - prior > TimeSpan.FromMinutes(20))
+                { separator = time.ToLocalTime().ToString("HH:mm"); previous = null; }
             }
-            else if (previous != null && DateTimeOffset.TryParse(previous.Text("at"), out var prior)
-                && parsed - prior > TimeSpan.FromMinutes(20))
-            { separator = parsed.ToLocalTime().ToString("HH:mm"); previous = null; }
-            var continued = Transcript.SameMessageGroup(previous, item!);
-            var estimateText = item.Text("body").Length >= item.Text("text").Length ? item.Text("body") : item.Text("text");
-            var estimate = type == "message" ? EstimateMessageHeight(estimateText) : 40;
-            var plainKey = input.Organization + "/" + id;
-            var identity = (input.MessageIdentities.GetValueOrDefault(id) ?? item!.ToJsonString())
-                + "/" + continued + "/" + input.PlainMode + "/" + input.PlainOne.Contains(plainKey)
-                + "/" + input.Plain.GetValueOrDefault(plainKey) + "/" + input.PlainFailed.Contains(plainKey);
-            rows.Add(new(item!, key, separator, continued, estimate, identity));
-            if (type != "acts") previous = item;
+            var continued = item.Continues(previous);
+            var identity = item.Identity + "/" + continued + "/" + input.PlainMode;
+            if (input.PlainOne.Count + input.Plain.Count + input.PlainFailed.Count > 0)
+            {
+                var plainKey = input.Organization + "/" + item.Id;
+                identity += "/" + input.PlainOne.Contains(plainKey) + "/" + input.Plain.GetValueOrDefault(plainKey) + "/" + input.PlainFailed.Contains(plainKey);
+            }
+            rows.Add(new(item.Node!, key, separator, continued, item.Estimate, identity));
+            if (item.Type != "acts") previous = item;
         }
         cancellation.ThrowIfCancellationRequested();
         return rows.AsReadOnly();
@@ -95,18 +92,18 @@ public static class ConversationPresentation
         return label + " " + date.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
-    private static IEnumerable<JsonNode?> Items(ConversationPresentationInput input, CancellationToken cancellation)
+    private static IEnumerable<ChatItem> Items(ConversationPresentationInput input, CancellationToken cancellation)
     {
         if (input.Member.Length == 0) return input.Messages;
         var members = input.Snapshot.Rows("members");
         var m = members.FirstOrDefault(row => row.Text("name") == input.Member);
         string Display(string name) => name == "human" ? input.Words.HumanName
             : members.FirstOrDefault(row => row.Text("name") == name).Text("display") is { Length: > 0 } display ? display : name;
-        var output = new List<JsonNode?>();
+        var output = new List<ChatItem>();
         var busy = input.Live["status"].Text("state") is "running" or "starting" or "waiting";
         var cut = busy ? input.Live.Rows("items").LastOrDefault(row => row.Flag("start")).Text("at") : "";
         JsonObject? actions = null;
-        void Flush() { if (actions != null) { output.Add(actions); actions = null; } }
+        void Flush() { if (actions != null) { output.Add(new(actions)); actions = null; } }
         foreach (var step in input.Transcript.Rows("steps"))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -130,12 +127,12 @@ public static class ConversationPresentation
             var fromLabel = role == "user" && from != "human"
                 ? input.Words.TaskFrom.Replace("{name}", m.Text("parent").Length > 0 ? Display(m.Text("parent")) : input.Words.ParentSession)
                 : Display(from);
-            output.Add(new JsonObject { ["type"] = type, ["from"] = from, ["fromLabel"] = fromLabel,
+            output.Add(new(new JsonObject { ["type"] = type, ["from"] = from, ["fromLabel"] = fromLabel,
                 ["to"] = new JsonArray(JsonValue.Create(role == "assistant" ? "human" : input.Member)),
-                ["body"] = text, ["text"] = text, ["at"] = at });
+                ["body"] = text, ["text"] = text, ["at"] = at }));
         }
         Flush();
         if (!m.Flag("embedded") || input.Transcript.Rows("steps").Count == 0) output.AddRange(input.Messages);
-        return output.OrderBy(row => row.Text("at"));
+        return output.OrderBy(item => item.At);
     }
 }

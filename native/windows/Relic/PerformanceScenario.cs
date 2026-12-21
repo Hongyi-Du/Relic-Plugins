@@ -525,8 +525,7 @@ public sealed partial class MainWindow
                     await Task.Delay(20);
                 }
             }
-            long[] MessageIds() => messages.Where(row => row.Text("type") == "message")
-                .Select(row => long.TryParse(row.Text("id"), out var id) ? id : 0).Where(id => id > 0).Distinct().ToArray();
+            long[] MessageIds() => messages.Where(item => item.Type == "message").Select(item => item.Number).Where(id => id > 0).Distinct().ToArray();
             async Task<JsonObject> Boundary(bool bottom)
             {
                 if (bottom)

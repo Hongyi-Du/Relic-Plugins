@@ -15,11 +15,10 @@ public sealed class ConversationPresentationTests
         ["id"] = id, ["type"] = "message", ["from"] = "agent", ["to"] = new JsonArray("human"),
         ["at"] = At(minutes, days), ["body"] = body
     };
-    private static ConversationPresentationInput Input(JsonArray messages) => new("org", "", messages,
+    private static ConversationPresentationInput Input(JsonArray messages) => new("org", "", ChatItem.From(messages, []),
         new JsonObject(), new JsonObject(), new JsonObject(),
         new("en-US", "Today", "Yesterday", "You", "Auto-woken", "Seat briefing", "Parent", "Task from {name}"),
-        Today, false, new HashSet<string>(), new Dictionary<string, string>(), new HashSet<string>(),
-        new Dictionary<string, string>());
+        Today, false, new HashSet<string>(), new Dictionary<string, string>(), new HashSet<string>());
 
     [Fact]
     public void KeepsOrderAndGroupBoundariesWhilePreparingSeparatorsAndIdentities()
@@ -29,8 +28,7 @@ public sealed class ConversationPresentationTests
         var input = Input(new(first, second, gap, yesterday)) with
         {
             PlainMode = true, PlainOne = new HashSet<string> { "org/2" },
-            Plain = new Dictionary<string, string> { ["org/2"] = "plain text" },
-            MessageIdentities = new Dictionary<string, string> { ["2"] = "cached body" }
+            Plain = new Dictionary<string, string> { ["org/2"] = "plain text" }
         };
         var rows = ConversationPresentation.Prepare(input);
         Assert.Equal(new[] { "message:1", "message:2", "message:3", "message:4" }, rows.Select(row => row.Key));
@@ -38,8 +36,15 @@ public sealed class ConversationPresentationTests
         Assert.Null(rows[1].Separator); Assert.True(rows[1].Continued);
         Assert.Equal("12:23", rows[2].Separator); Assert.False(rows[2].Continued);
         Assert.Equal("Yesterday 12:00", rows[3].Separator);
-        Assert.Equal("cached body/True/True/True/plain text/False", rows[1].Identity);
+        Assert.EndsWith("/True/True/True/plain text/False", rows[1].Identity);
         Assert.Same(second, rows[1].Item);
+        // A row is drawn again when any of these changes, and only then.
+        string Second(ConversationPresentationInput changed) => ConversationPresentation.Prepare(changed).Single(row => row.Key == "message:2").Identity;
+        var none = input with { PlainMode = false, PlainOne = new HashSet<string>(), Plain = new Dictionary<string, string>() };
+        ConversationPresentationInput[] different = [input, none, none with { PlainMode = true }, none with { PlainOne = input.PlainOne }, none with { Plain = input.Plain },
+            none with { PlainFailed = input.PlainOne }, none with { Messages = ChatItem.From([second, first], []) }, none with { Messages = ChatItem.From([first, Message("2", 1, "edited")], []) }];
+        Assert.Equal(different.Length, different.Select(Second).Distinct().Count());
+        Assert.Equal(Second(none), Second(none with { Messages = ChatItem.From([Message("1", 0), Message("2", 1)], []) }));
         Assert.Equal(64 + 23, rows[0].Estimate);
     }
 

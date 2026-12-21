@@ -194,12 +194,12 @@ public sealed partial class MainWindow
     {
         var expectedId = expected.ItemId; var expectedEmpty = expected.Empty;
         var selected = org == organization && member == who && renderedView == organization + "/" + who;
-        var actualLast = messages.LastOrDefault().Text("id");
-        var messageLoaded = expected.MessageId.Length == 0 || messages.Any(item => item.Text("id") == expected.MessageId);
+        var actualLast = messages.LastOrDefault()?.Id ?? ""; var actualKind = messages.LastOrDefault()?.Type ?? "";
+        var messageLoaded = expected.MessageId.Length == 0 || messages.Any(item => item.Id == expected.MessageId);
         var result = new JsonObject { ["selected_org"] = org, ["selected_member"] = member,
             ["rendered_view"] = renderedView, ["expected_message_id"] = expected.MessageId,
             ["expected_item_id"] = expectedId, ["expected_item_kind"] = expected.ItemKind,
-            ["actual_latest_item_id"] = actualLast, ["actual_latest_item_kind"] = messages.LastOrDefault().Text("type"),
+            ["actual_latest_item_id"] = actualLast, ["actual_latest_item_kind"] = actualKind,
             ["latest_message_loaded"] = messageLoaded, ["expected_empty"] = expectedEmpty,
             ["selected"] = selected, ["content_ready"] = ConversationContentReady(), ["latest_visible"] = false,
             ["pending_markdown"] = PendingMarkdown, ["pending_chat_rows"] = NativeChatList.PendingBuilds,
@@ -260,7 +260,7 @@ public sealed partial class MainWindow
             result["message_control_present"] = message != null;
             result["body_control_present"] = body != null;
             result["body_text_present"] = paintedBody;
-            result["latest_visible"] = actualLast == expectedId && messages.LastOrDefault().Text("type") == expected.ItemKind
+            result["latest_visible"] = actualLast == expectedId && actualKind == expected.ItemKind
                 && messageLoaded && message != null && paintedBody;
         }
         return result;
