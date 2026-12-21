@@ -450,6 +450,43 @@ def live_session(carrier, expected, records=None):
     return None
 
 
+def _host(record):
+    """The Claude desktop app's own id of a live Desktop session's record ("local_..."), or None."""
+    if not isinstance(record, dict) or record.get("entrypoint") != "claude-desktop":
+        return None
+    host = record.get("hostSessionId")
+    return host if isinstance(host, str) and host.startswith("local_") else None
+
+
+def remember_hosts(store, records):
+    """Keep the app's own id of every live Desktop session in `records` that holds a Relic seat (Store.desktop_hosts),
+    so that one which stops running can still be started by it (relay_text). 2026-12-20: research-dev's session was
+    titled for the task it was started with, not '<organization> · <member>', and once it was not running no relay
+    could find it."""
+    pairs = [(record["sessionId"], _host(record)) for record in records
+             if _host(record) and isinstance(record.get("sessionId"), str)]
+    store.note_desktop_hosts([(sid, host) for sid, host in pairs if store.seats_of(sid, first=True)])
+
+
+def note_own_host(store, session_id):
+    """Keep the app's own id of the running Desktop session `session_id` from its registry record (the hook calls this
+    as a member's session starts a turn). Returns the id, or None when it is not a Desktop session."""
+    folder = sessions_dir()
+    if folder is None or not session_id:
+        return None
+    for path in folder.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("sessionId") == session_id:
+            host = _host(record)
+            if host:
+                store.note_desktop_hosts([(session_id, host)])
+            return host
+    return None
+
+
 def not_started(record):
     """A Desktop session's process that the app started as a spare and has not run a turn in yet (registry "spare",
     cleared at its first turn): it queues what reaches its inbox and starts no turn until the app drives one. Seen
@@ -568,8 +605,19 @@ START_TEXT = ("[Relic auto-wake] Relic is starting this session to deliver a wak
               "turn ends. Do nothing in this turn: end it now with one word.")
 
 
-def relay_text(request):
-    """What the live Desktop session is asked to do: start the seat's session, found by its exact title."""
+def relay_text(request, desktop=None):
+    """What the live Desktop session is asked to do: start the seat's session, found by the app's own id for it when
+    Relic has seen it running (desktop: a session renamed after it took its seat keeps it), else by its exact title."""
+    if desktop:
+        return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session %s (its title in "
+                "Relic: \"%s\"), but the app has not started that session, so Relic cannot reach it, and only a Desktop "
+                "session can start it. Start it for Relic: send it the message between the lines below with "
+                "mcp__ccd_session_mgmt__send_message (session_id %s; or, without that tool, SendMessage with `to` set "
+                "to that id). If no session has that id, find the one session titled exactly \"%s\" with "
+                "mcp__ccd_session_mgmt__list_sessions (limit 200) and send it there instead.\n---\n%s\n---\nDo nothing "
+                "else for this request: Relic delivers the wake-up itself once the session is up. If neither finds "
+                "exactly one session, send nothing. End your turn with one short line saying what you did." % (
+                    desktop, request.get("expected"), desktop, request.get("expected"), START_TEXT))
     return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session titled exactly \"%s\", "
             "but the app has not started that session, so Relic cannot reach it, and only a Desktop session can start it. "
             "Start it for Relic: find the one session with exactly that title with "
@@ -614,11 +662,18 @@ def relay_session(store, request, records):
 def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, clock=time.monotonic):
     """Have a live Desktop session start the seat's session (relay_session), then deliver the request into the seat's
     own inbox once that session is up and idle. Returns "sent", like inbox_route."""
-    relay = relay_session(store, request, live_records())
+    records = live_records()
+    try:
+        remember_hosts(store, records)
+    except Exception:  # keeping the ids is a courtesy for later relays; it never stops this one
+        pass
+    relay = relay_session(store, request, records)
     if relay is None:
         raise TransportError("unavailable", "no live Claude Desktop session of a member can start it")
-    send_user(relay, relay_text(request), relay.get("name") or relay.get("sessionId"), writer)
-    _write(folder / "relay.json", {"via": relay.get("sessionId"), "pid": relay["pid"], "at": time.time()})
+    desktop = store.desktop_host(request.get("carrier"))
+    send_user(relay, relay_text(request, desktop), relay.get("name") or relay.get("sessionId"), writer)
+    _write(folder / "relay.json", {"via": relay.get("sessionId"), "pid": relay["pid"], "at": time.time(),
+                                   "desktop_id": desktop})
     try:
         with store.db() as db:
             store._event(db, request["org_id"], request["member"], "member.desktop_relayed",

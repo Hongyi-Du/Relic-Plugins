@@ -13,7 +13,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "hooks"))
 
+import relic_hook  # noqa: E402
 from relic_core import claude_desktop as gui, monitor, runner, wake
 from relic_core.store import Store
 
@@ -243,6 +245,7 @@ class InboxDelivery(unittest.TestCase):
         self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE, PIPE])
         ask = json.loads(self.writes[0][1].decode("utf-8").splitlines()[1])["message"]["content"]
         self.assertIn('titled exactly "%s"' % NAME, ask)
+        self.assertNotIn("session_id local_", ask)  # Relic never saw it running in the app: its title is all it has
         self.assertIn(gui.START_TEXT, ask)
         self.assertNotIn(gui.marker(self.request), ask)  # the wake-up itself never passes through another session
         self.assertTrue(monitor.automatic(ask) and monitor.automatic(gui.START_TEXT))  # nobody typed these
@@ -255,6 +258,50 @@ class InboxDelivery(unittest.TestCase):
         with self.store.db() as db:
             kinds = [row[0] for row in db.execute("SELECT kind FROM events WHERE member='claude-reviewer'")]
         self.assertIn("member.desktop_relayed", kinds)
+
+    # ---- a seat's session titled otherwise (2026-12-20, research-dev): started by the app's own id for it ----
+
+    def test_a_running_desktop_session_keeps_the_apps_own_id_for_itself(self):
+        self.register(name="Prototype the parser", entrypoint="claude-desktop", status="idle",
+                      hostSessionId="local_reviewer")
+        self.register(pid=os.getpid() + 1, session="cli-session", name="x", hostSessionId="local_cli")
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": SID, "prompt": "[Relic auto-wake] go on"}
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "cli"}):
+            relic_hook.respond(event, self.store)
+        self.assertIsNone(self.store.desktop_host(SID))  # a CLI session has no id in the app
+        relic_hook.respond(event, self.store)
+        self.assertEqual(self.store.desktop_host(SID), "local_reviewer")
+        self.assertIsNone(gui.note_own_host(self.store, "cli-session"))  # its record is not a Desktop session's
+        self.assertIsNone(gui.note_own_host(self.store, "nobody"))
+        self.store.note_desktop_hosts([(SID, "local_reviewer")])  # the same id again writes nothing new
+        self.assertEqual(self.store.desktop_host(SID), "local_reviewer")
+
+    def test_a_session_titled_otherwise_that_is_not_running_is_started_by_the_apps_id_for_it(self):
+        self.register(name="Prototype the parser", entrypoint="claude-desktop", status="idle",
+                      hostSessionId="local_reviewer")
+        self.assertEqual(gui.note_own_host(self.store, SID), "local_reviewer")
+        (self.config_dir / "sessions" / ("%d.json" % os.getpid())).unlink()  # then it stopped running
+        self.relay(hostSessionId="local_lead")
+        clock, started = [0.0], []
+
+        def sleep(seconds):
+            clock[0] += seconds
+            if not started:  # the app starts it by that id, and it comes up still titled for its task
+                started.append(self.register(name="Prototype the parser", entrypoint="claude-desktop",
+                                             status="idle", hostSessionId="local_reviewer"))
+
+        self.assertEqual(gui.relay_route(self.store, self.request, self.config, self.folder, writer=self.writer,
+                                         sleep=sleep, clock=lambda: clock[0]), "sent")
+        self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE, PIPE])
+        ask = json.loads(self.writes[0][1].decode("utf-8").splitlines()[1])["message"]["content"]
+        self.assertIn("session_id local_reviewer", ask)
+        self.assertIn('titled exactly "%s"' % NAME, ask)  # only if no session has that id
+        self.assertIn(gui.START_TEXT, ask)
+        self.assertNotIn(gui.marker(self.request), ask)
+        self.assertTrue(monitor.automatic(ask))
+        self.assertEqual(gui._read(self.folder / "relay.json")["desktop_id"], "local_reviewer")
+        self.assertEqual(gui._read(self.folder / "delivery.json")["outcome"], "sent")
+        self.assertEqual(self.store.desktop_host("lead"), "local_lead")  # every seat's live session is kept on the way
 
     def test_who_starts_it_the_secretary_generals_session_first_never_a_chat_without_a_seat(self):
         cabinet_id = self.store.create("cab", "秘书处", "cabinet", "relic-head")["id"]
