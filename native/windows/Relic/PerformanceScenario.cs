@@ -456,6 +456,7 @@ public sealed partial class MainWindow
     private async Task TurnWheelUpFast(JsonObject record)
     {
         const int notches = 15;
+        await TurnWheelUp(0);  // the notch before this one comes to rest first
         // One notch goes 15 percent of the view's height.
         var notch = await TurnWheelUp(1); var start = chatScroll.VerticalOffset; var moved = await TurnWheelUp(notches);
         var wanted = Math.Min(notches * notch, start);  // a chat may start sooner
