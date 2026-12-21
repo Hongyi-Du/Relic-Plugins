@@ -1,11 +1,13 @@
 """Opening a chat reads little: the App's chat, contact list and unread counts give exactly what reading and going through
 every message in full gave (the plain way, written out below), over a store with every kind of message in it."""
+import itertools
 import json
 import os
 import random
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +18,7 @@ from app import views  # noqa: E402
 from relic_core.store import HUMAN, Store  # noqa: E402
 
 MEMBERS = ["lead", "ana", "ben", "小周"]
+START = datetime(2026, 12, 1, 8)
 
 
 def every_message(store, org_id):
@@ -62,6 +65,11 @@ class ChatReads(unittest.TestCase):
         cls.saved = dict(os.environ)
         os.environ["RELIC_HOME"] = str(Path(cls.tmp.name) / "relic")
         os.environ["CLAUDE_CONFIG_DIR"] = str(Path(cls.tmp.name) / "claude")
+        # three things a second, however fast the machine is
+        ticks = itertools.count()
+        clock = mock.patch("relic_core.store.now", lambda: (START + timedelta(seconds=next(ticks) // 3)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        clock.start()
+        cls.addClassCleanup(clock.stop)
         cls.store = store = Store()
         cls.oid = store.create("s-lead", "Lab", "ship it", "lead")["id"]
         for member in MEMBERS[1:]:
@@ -83,12 +91,14 @@ class ChatReads(unittest.TestCase):
             ids = (ids + [sent["id"] if isinstance(sent, dict) else sent])[-30:]
             if index % 5 == 0:
                 store.send("s-elsewhere", [HUMAN], "another organization's message")
-            if index % 40 == 0:
-                store.work("s-lead", "task", {"title": "task %d" % index, "owner": "ana"})
+            if index % 20 == 0:  # a blocked task is a notice in the group chat
+                task = store.work("s-lead", "task", {"title": "task %d" % index, "owner": "ana"})
+                store.work("s-lead", "task", {"task_id": task["id"], "status": "blocked"})
         for member in MEMBERS:
             unread = [m["id"] for m in store.unread_by_member(cls.oid).get(member, [])]
             store.mark_read(cls.oid, member, rng.sample(unread, len(unread) // 2))
         store.mark_read(cls.oid, "ana", ids)  # among them messages nobody wrote to ana
+        clock.stop()
 
     @classmethod
     def tearDownClass(cls):
@@ -117,26 +127,24 @@ class ChatReads(unittest.TestCase):
         self.assertTrue(any(i.get("read_by") for i in seen))
         self.assertTrue(any("小周" in i["to"] for i in seen))
 
-    def test_the_notices_between_the_messages_are_what_reading_every_event_gives(self):
-        org, before, found = self.store.get(self.oid), None, 0
+    def test_every_notice_is_on_exactly_one_page_of_the_group_chat(self):
+        org, before, pages = self.store.get(self.oid), None, []
         while True:
             page = views.chat(self.store, self.oid, "group", limit=25, before=before, lang="en-US")
-            shown = [i for i in page["items"] if i["type"] != "notice"]
-            since = shown[0]["at"] if before or page["more"] else ""
-            expected = []
-            for e in self.store.events(self.oid):
-                if e["kind"] in views.NOTICE_KINDS and e["at"] >= since and not (before and e["at"] > shown[-1]["at"]):
-                    text = views.notice_text(org, e, "en-US", self.store)
-                    if text:
-                        expected.append(("e%d" % e["seq"], text, e["at"]))
-            notices = [i for i in page["items"] if i["type"] == "notice"]
-            self.assertEqual(sorted((i["id"], i["text"], i["at"]) for i in notices), sorted(expected), before)
             self.assertEqual([i["at"] for i in page["items"]], sorted(i["at"] for i in page["items"]))
-            found += len(notices)
+            pages.insert(0, [(i["id"], i["text"], i["at"]) for i in page["items"] if i["type"] == "notice"])
             if not page["more"]:
                 break
-            before = shown[0]["id"]
-        self.assertGreater(found, 8)
+            before = next(i["id"] for i in page["items"] if i["type"] != "notice")
+        every = []
+        for e in self.store.events(self.oid):
+            text = views.notice_text(org, e, "en-US", self.store) if e["kind"] in views.NOTICE_KINDS else None
+            if text:
+                every.append(("e%d" % e["seq"], text, e["at"]))
+        self.assertEqual([notice for page in pages for notice in page], every)
+        self.assertGreater(sum(1 for page in pages if page), 5)  # they are spread over the history
+        whole = views.chat(self.store, self.oid, "group", limit=5000, lang="en-US")  # and one long page has the same
+        self.assertEqual([(i["id"], i["text"], i["at"]) for i in whole["items"] if i["type"] == "notice"], every)
 
     def test_the_contact_list_is_what_reading_everything_gives(self):
         self.assertEqual(views.chat_heads(self.store, self.oid), plain_heads(self.store, self.oid, 600))
