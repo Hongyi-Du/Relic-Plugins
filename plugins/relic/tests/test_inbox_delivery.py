@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "hooks"))
 
 import relic_hook  # noqa: E402
-from relic_core import claude_desktop as gui, monitor, runner, wake
+from relic_core import claude_desktop as gui, desktop, monitor, runner, wake
 from relic_core.store import Store
 
 NAME = "SCOPE development and pilot 2026-10-19 · claude-reviewer"
@@ -343,6 +343,7 @@ class InboxDelivery(unittest.TestCase):
             with mock.patch.object(gui, "hold", side_effect=lambda store, sid, now=None: 60 if sid == "cab" else 0):
                 waits(dept, head)  # it owes a Relic request its Stop: wait for that, too
             waits(chat, dict(member, status="busy"))
+            waits(chat, dict(member, status="waiting"))  # its turn stopped on an approval: it cannot start one either
         self.assertEqual(self.writes, [])
 
     def test_only_a_seat_with_no_process_is_started_and_the_cli_router_stays_the_last_resort(self):
@@ -396,12 +397,70 @@ class InboxDelivery(unittest.TestCase):
         self.assertGreaterEqual(clock[0], gui.RELAY_WAIT)
         self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE])  # the wake-up itself was not sent
 
-        self.writes.clear()
-        clock[0] = 0.0
-        self.register(entrypoint="claude-desktop", status="busy")
-        waiting = attempt()
-        self.assertTrue(wake.no_turn(waiting))  # up, but still in the turn that started it: wait quietly
-        self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE])
+        for status in ("busy", "waiting"):
+            with self.subTest(status):
+                self.writes.clear()
+                clock[0] = 0.0
+                self.register(entrypoint="claude-desktop", status=status)
+                waiting = attempt()
+                self.assertTrue(wake.no_turn(waiting))  # up, but still in the turn that started it: wait quietly
+                self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE])
+
+    def test_a_session_that_waits_for_the_person_takes_nothing_and_says_what_for(self):
+        """Claude Code's registry says "waiting", not "busy", while a turn has stopped on an approval or a question
+        (2026-12-21): a wake-up was written in behind the prompt, and nobody told the person."""
+        def refused(**extra):
+            self.register(status="waiting", **extra)
+            with self.assertRaises(gui.TransportError) as caught:
+                gui.inbox_route(self.request, self.config, self.folder, writer=self.writer)
+            self.assertTrue(wake.no_turn(caught.exception))  # it waits quietly, as for a busy seat
+            return desktop.WAITS.search(str(caught.exception))
+
+        since = int(time.time()) - 300
+        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since))
+        for reason, flag in (("permission prompt", "waitingOnApproval"), ("input needed", "waitingOnUserInput"),
+                             (None, "waitingOnUserInput")):
+            with self.subTest(reason):
+                found = refused(waitingFor=reason, statusUpdatedAt=since * 1000)
+                self.assertEqual(found.groups(), (flag, when, NAME))
+        # not yet: the person may be about to answer it
+        self.assertIsNone(refused(waitingFor="permission prompt", statusUpdatedAt=(time.time() - 5) * 1000))
+        self.assertIsNone(refused(waitingFor="permission prompt"))  # an older Claude Code gives no time
+        self.assertEqual(self.writes, [])
+
+    def test_the_person_hears_once_that_a_turn_relic_started_waits_for_them(self):
+        """While that turn runs, the seat's next wake-up waits for it and never looks at the session, so only the runner
+        that follows the turn can tell."""
+        clock, looks = [0.0], []
+
+        def told():
+            with self.store.db() as db:
+                return [r[0] for r in db.execute("SELECT body FROM messages WHERE sender='relic' AND recipients=?",
+                                                 ('["human"]',))]
+
+        def sleep(seconds):
+            clock[0] += seconds
+            looks.append(len(told()))
+            if clock[0] == 5 * gui.WAITS_POLL:  # the person answers it, and the turn goes on and ends
+                self.register(status="busy", statusUpdatedAt=time.time() * 1000)
+            if clock[0] == 7 * gui.WAITS_POLL:
+                [folder] = runner.runs_dir().glob("claude-gui-*")
+                request = gui._read(folder / "request.json")
+                gui._write(folder / "receipt.json", dict(
+                    {k: request[k] for k in ("org_id", "member", "carrier", "nonce")}, session_id=SID, event="Stop",
+                    entrypoint="claude-desktop", matched_by="prompt", last_assistant_message="done", at=time.time()))
+
+        self.register(status="waiting", waitingFor="permission prompt", statusUpdatedAt=(time.time() - 300) * 1000)
+        with mock.patch.dict(os.environ, {"RELIC_LANG": "zh-CN"}):
+            session, reply, failed, _ = gui.run_turn(
+                self.store, self.org, "claude-reviewer", self.config, "do exact task", False, self.tmp.name,
+                route_message=lambda *_: "sent", sleep=sleep, clock=lambda: clock[0])
+        self.assertEqual((session, reply, failed), (SID, "done", False))
+        [note] = told()  # looked at every WAITS_POLL seconds, told once
+        self.assertIn("claude-reviewer 的 Claude 会话「%s」" % NAME, note)
+        self.assertIn("等你审批", note)
+        self.assertEqual(looks[int(gui.WAITS_POLL) - 1], 0)  # not before the first look
+        self.assertEqual(looks[-1], 1)
 
     def test_a_wake_of_a_seat_with_no_process_can_be_relayed(self):
         relay = mock.Mock(return_value="sent")

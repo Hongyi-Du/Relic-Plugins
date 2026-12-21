@@ -317,6 +317,7 @@
  "ask.away_note": "推荐：{recommend}\n你当时不在电脑前（{why}），{executor} 已按推荐执行；要改就直接回这条。",
  "ask.away": "[Relic] 人不在电脑前（{why}），你问人的事（消息 #{id}）不用等了。现在按你的推荐执行：{recommend}\n执行前先看人之后说过的话（work op=said）、额度和硬保护；都不挡，就由 {executor} 直接做，不再问。人回来会看到这个问题和你的做法。",
  "wake.waits_for_person": "[Relic] {member} 的 Codex 聊天「{title}」从 {since} 起在 Codex App 里等你处理（{what}）。它等着的时候 Relic 叫不醒它，发给它的消息都在排队。回来后在 Codex App 里打开这条聊天，批准或拒绝都行；这一步别人替不了。这件事只说这一次，Relic 会继续自己重试。",
+ "wake.claude_waits_for_person": "[Relic] {member} 的 Claude 会话「{title}」从 {since} 起在 Claude 桌面版里等你处理（{what}）。它等着的时候，发给它的消息都在排队。回来后在 Claude 桌面版里打开这个会话处理一下，这一步别人替不了。这件事只说这一次，处理完 Relic 会自己把消息送过去。",
  "wake.waiting_on_approval": "等你审批",
  "wake.waiting_on_input": "等你回答",
  "send.away": "人不在电脑前（{why}），这条消息人回来才会看到。别停下等回答：按你判断最好的做法继续，把你替人做的决定写进汇报。",
