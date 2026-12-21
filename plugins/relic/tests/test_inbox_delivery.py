@@ -344,7 +344,32 @@ class InboxDelivery(unittest.TestCase):
                 waits(dept, head)  # it owes a Relic request its Stop: wait for that, too
             waits(chat, dict(member, status="busy"))
             waits(chat, dict(member, status="waiting"))  # its turn stopped on an approval: it cannot start one either
+            # the preferred session has been in its turn for too long: an idle one of the next tier does it
+            working = dict(head, status="busy")
+            with mock.patch.object(gui, "waited", return_value=gui.RELAY_PATIENCE):
+                self.assertIs(pick(chat, member, phd, dept, head), head)  # still the first choice while it is idle
+                self.assertIs(pick(chat, member, phd, dept, working), phd)
+                away = [dict(phd, status="busy"), dict(dept, status="waiting"), working]
+                self.assertIs(pick(chat, member, *away), member)
+                waits(chat, dict(member, status="busy"), *away)
+                self.assertIsNone(pick(chat, cli, own, pbz))
+            with mock.patch.object(gui, "waited", return_value=gui.RELAY_PATIENCE - 1):
+                waits(chat, member, phd, dept, working)
         self.assertEqual(self.writes, [])
+
+    def test_how_long_a_wake_up_has_waited_counts_from_its_first_message(self):
+        self.assertEqual(gui.waited(self.store, self.request), 0)  # no run recorded
+        org_id, member = self.request["org_id"], self.request["member"]
+        older, first, second = (self.store.send("lead", [member], text)["message_id"] for text in ("a", "b", "c"))
+        with self.store.db() as db:
+            for at, mid in (("2026-12-20T20:00:00Z", older), ("2026-12-20T23:24:57Z", first),
+                            ("2026-12-20T23:40:00Z", second)):
+                db.execute("UPDATE messages SET at=? WHERE org_id=? AND id=?", (at, org_id, mid))
+        gui.runner.write_state(org_id, member, {"status": "running", "wake_message_ids": [first, second]})
+        self.assertEqual(gui.waited(self.store, self.request, now=1797809398), 301)
+        self.assertEqual(gui.waited(self.store, self.request, now=0), 0)
+        gui.runner.write_state(org_id, member, {"status": "running", "wake_message_ids": []})  # the person's own task
+        self.assertEqual(gui.waited(self.store, self.request), 0)
 
     def test_only_a_seat_with_no_process_is_started_and_the_cli_router_stays_the_last_resort(self):
         relay = mock.Mock(return_value="sent")
