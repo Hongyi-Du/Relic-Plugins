@@ -1145,13 +1145,14 @@ def chat(store, org_id, kind="group", member=None, limit=400, before=None, lang=
     _add_reads(store, org_id, picked)
     if kind != "group":
         return {"items": picked, "more": more}
-    # organization notices between the messages (all of them when the whole history fits)
-    since = picked[0]["at"] if picked and (before or more) else ""
-    until = picked[-1]["at"] if picked and before else None
+    # The organization's notices from this page's first message up to the first one of the page after it (not just this
+    # page's last one: those in between were on neither page), and on the oldest page all the earlier ones too.
+    since = picked[0]["at"] if picked and more else ""
+    later = _rows(store, "SELECT at FROM messages WHERE org_id=? AND id=?", (org_id, before)) if before else None
     # (+kind: look the organization's events up by time; there are few since the oldest message shown)
-    events = _rows(store, "SELECT seq, member, kind, body, at FROM events WHERE org_id=? AND at>=? AND at<=? AND +kind IN "
+    events = _rows(store, "SELECT seq, member, kind, body, at FROM events WHERE org_id=? AND at>=? AND at<? AND +kind IN "
                           "(%s) ORDER BY seq" % ",".join("?" * len(NOTICE_KINDS)),
-                   (org_id, since, until or "9999") + NOTICE_KINDS)
+                   (org_id, since, later[0][0] if later else "9999") + NOTICE_KINDS)
     notices = []
     for seq, who, k, body, at in events:
         text = notice_text(org, {"member": who, "kind": k, "body": json.loads(body or "{}")}, lang, store)
