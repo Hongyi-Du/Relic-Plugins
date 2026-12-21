@@ -9,7 +9,7 @@ using Microsoft.Diagnostics.Tracing.Session;
 //   HardFaults start TRACE.etl            starts the kernel session and returns
 //   HardFaults stop  TRACE.etl OUT.json   ends it and writes the faults of every process named Relic
 // Needs an elevated process, as GitHub's Windows runners are.
-const string session = KernelTraceEventParser.KernelSessionName;
+var session = KernelTraceEventParser.KernelSessionName;
 
 if (args is ["start", var trace])
 {
