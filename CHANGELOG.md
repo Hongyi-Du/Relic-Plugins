@@ -31,10 +31,11 @@
   lower than the room kept for it, and the App moves the view along so that the text stays where it is. While the wheel was
   still turning, each of these moves also went back to where the first one had been. In a chat with many short messages in
   a row, thirty fast notches up moved the text by next to nothing. Such messages now get the room they need from the start,
-  so turning slowly no longer makes the text jump either.
+  so turning slowly no longer makes the text jump either. A long message above no longer throws the chat back by several
+  hundred pixels when its text is drawn.
   - **转滚轮往上翻，转多少就走多少。** 消息第一次画出来时，高度和预留的不一样，App 会把视图跟着挪一下，让文字不动。以前滚轮还在转的
     时候，每挪一次都会退回第一次挪到的地方：连着很多条短消息的聊天里，快速往上转三十格，文字几乎不动。现在这类消息一开始就按实际高度
-    留位置，慢慢转也不再一跳一跳。
+    留位置，慢慢转也不再一跳一跳。翻到很长的消息时，聊天也不会再往回跳几百像素。
 - **The right panel always shows the organization that is open.** Someone who opened an organization and at once clicked
   one of its members kept the panel of the organization before, or an empty one, until something in the new organization
   changed. The panel is drawn after the chat, and the second click dropped that drawing for good. It is now drawn once the
