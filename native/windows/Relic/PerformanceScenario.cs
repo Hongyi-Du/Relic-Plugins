@@ -427,13 +427,14 @@ public sealed partial class MainWindow
     // A row that reaches above the view can still take its height, and then its lower end stays in place, not its top.
     private async Task<double> TurnWheelUp(int notches)
     {
-        var moved = 0d; var last = stream.DrawnRows(chatScroll);
+        var moved = 0d; var last = stream.DrawnRows(chatScroll); var replaced = 0;
         void Frame(object? sender, object args)
         {
             var now = stream.DrawnRows(chatScroll);
+            if (now.Count == 0) return;
             var steps = now.Where(row => last.ContainsKey(row.Key)).Select(row => last[row.Key].Top < 0
                 ? row.Value.Bottom - last[row.Key].Bottom : row.Value.Top - last[row.Key].Top).Order().ToArray();
-            if (steps.Length > 0) moved += steps[steps.Length / 2];
+            if (steps.Length > 0) moved += steps[steps.Length / 2]; else if (last.Count > 0) replaced++;
             last = now;
         }
         Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Frame;
@@ -447,6 +448,7 @@ public sealed partial class MainWindow
             await Task.Delay(700);
         }
         finally { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Frame; }
+        if (replaced > 0) throw new InvalidOperationException($"{notches} notches of the wheel replaced every message on the screen {replaced} times");
         return moved;
     }
 
@@ -464,6 +466,36 @@ public sealed partial class MainWindow
             ["wanted"] = Math.Round(wanted), ["moved"] = Math.Round(moved) };
         if (notch < chatScroll.ViewportHeight * .1 || moved < wanted * .8)
             throw new InvalidOperationException($"One notch of the wheel moved the chat by {notch:F0} in a view of {chatScroll.ViewportHeight:F0}, {notches} fast ones by {moved:F0}");
+    }
+
+    // The row right below a long message goes to a place on the screen, as when an older page comes in above it. The text
+    // of the message comes in steps, and with the last one it grows by more than the view is high. On 2026-12-21 the list
+    // lost its place there, at 125 percent nearly every time and at 100 never: the lower the view, the easier. So the
+    // window is made lower first.
+    private async Task RestoreBelowLongMessages(JsonObject record)
+    {
+        const double top = 80;
+        var cases = new JsonArray(); record["below_long_messages"] = cases;
+        var size = AppWindow.Size; AppWindow.Resize(new(size.Width, size.Height * 2 / 3));
+        try
+        {
+            await PerformanceYield();
+            var rows = stream.Children; var longest = rows.Max(row => row.Estimate);
+            var below = Enumerable.Range(1, Math.Max(0, rows.Count - 1)).Where(index => rows[index - 1].Estimate >= longest * .9
+                && rows[index].Key is { } next && (next.StartsWith("message:", StringComparison.Ordinal) || next.StartsWith("item:", StringComparison.Ordinal))).ToArray();
+            for (var number = 0; number < Math.Min(4, below.Length); number++)
+            {
+                var index = below[number * below.Length / Math.Min(4, below.Length)]; var key = rows[index].Key!;
+                var restored = await stream.RestoreReadingAnchorAsync(new(key, top), chatScroll, () => !closing && !keepLatest, ConversationContentReady);
+                await WaitForMarkdown(); await PerformanceYield();
+                var place = stream.ReadAnchor(chatScroll, key)?.ViewportTop;
+                cases.Add((JsonNode)new JsonObject { ["key"] = key, ["above"] = rows[index - 1].Estimate, ["view"] = chatScroll.ViewportHeight, ["restored"] = restored, ["top"] = place });
+                if (!restored || place is not { } actual || Math.Abs(actual - top) > 1)
+                    throw new InvalidOperationException($"The row below a long message is at {(place is { } found ? found.ToString("F1") + " px" : "no place in the view")}, not at {top:F0} px: {key}");
+            }
+        }
+        finally { AppWindow.Resize(size); }
+        await PerformanceYield();
     }
 
     private async Task ExerciseHistoryScroll(JsonNode step, JsonObject record)
@@ -773,6 +805,7 @@ public sealed partial class MainWindow
             record["expected_fixture_messages"] = expectedCount;
             record["upward_wheel_events"] = wheelEvents; record["top_view_changed_events"] = topEvents;
             record["top_upward_wheel_events"] = topWheelEvents;
+            if (!record.Text("id").StartsWith("monkey-", StringComparison.Ordinal)) await RestoreBelowLongMessages(record);
             record["history_bottom"] = await Boundary(true);
             record["end_key_events"] = endKeyEvents;
             record["history_scroll_source"] = "Actual upward pointer wheel, ScrollViewer top input and actual End key; no direct page load or bottom repair";
