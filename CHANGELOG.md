@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Large organizations open faster.** To show one page of a chat, Relic read the whole text of the last 5,000
+  messages, and an organization's overview went through every read mark it has. It now reads the text only of the
+  messages it shows and counts read marks together. In an organization with 42 members and 6,500 messages, the overview
+  is ready in about 0.12 s instead of 0.56 s, and its group chat in 54 ms instead of 71 ms.
+  - **大组织打开更快。** 以前显示一页聊天，要把最近 5000 条消息的正文全部读出来；取组织概况时，还要把每条已读记录都过一遍。
+    现在只读要显示的那几条的正文，已读记录合在一起数。42 个成员、6500 条消息的组织，概况从 0.56 秒降到约 0.12 秒，群聊从 71
+    毫秒降到 54 毫秒。
 - **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
   an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
   and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
