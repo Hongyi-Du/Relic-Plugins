@@ -388,15 +388,43 @@ def _due(org, org_id, member, messages, mine, now, age, store=None):
                "hop": min(m["hop"] for m in triggers) + 1}
 
 
-def waits_text(member, waits):
-    """What the person is told when a seat's chat waits for them in the Codex desktop app (desktop.WAITS matched the
-    wake-up's error): which chat, since when, for what, and that only they can answer it."""
+def waits_text(member, waits, claude=False):
+    """What the person is told when a seat's chat waits for them in the Codex desktop app, or its session in the Claude
+    desktop app (desktop.WAITS matched the wake-up's error): which one, since when, for what, and that only they can
+    answer it."""
     flags, since, title = waits.groups()
     names = {"waitingOnApproval": i18n.t("wake.waiting_on_approval"),
              "waitingOnUserInput": i18n.t("wake.waiting_on_input")}
     what = " / ".join(names.get(f, f) for f in flags.split(","))
     when = central(epoch(since)) if epoch(since) else since
-    return i18n.t("wake.waits_for_person", member=member, title=title, since=when, what=what)
+    given = {"member": member, "title": title, "since": when, "what": what}
+    if claude:
+        return i18n.t("wake.claude_waits_for_person", **given)
+    return i18n.t("wake.waits_for_person", **given)
+
+
+def _tell_waits(store, db, org_id, member, mine, error):
+    """Post waits_text to the person, once for each wait however often it is met. Whether the error names a wait."""
+    waits = desktop.WAITS.search(str(error))
+    if waits and mine.get("person_told") != waits.group(2):
+        mine["person_told"] = waits.group(2)
+        store._post(db, org_id, SYSTEM, [HUMAN], waits_text(member, waits, gui_receipt.DESKTOP_BUSY in str(error)))
+        store._event(db, org_id, member, "member.waits_for_person", {"flags": waits.group(1), "since": waits.group(2)})
+    return bool(waits)
+
+
+def tell_waits(store, org_id, member, error):
+    """_tell_waits for a turn Relic started that is still running, called by the runner that follows it
+    (claude_desktop.tell_waiting, desktop.run_turn). Whether the person has been told; never raises: telling is a
+    courtesy, and the turn is followed to its end either way."""
+    if not desktop.WAITS.search(str(error)):
+        return False
+    try:
+        with store.change(org_id) as (org, db):
+            mine = org.setdefault("wake", {}).setdefault("members", {}).setdefault(member, {})
+            return _tell_waits(store, db, org_id, member, mine, error)
+    except Exception:
+        return False
 
 
 def _settle(store, org_id, member, claimed_at, error=None, busy=False):
@@ -418,12 +446,7 @@ def _settle(store, org_id, member, claimed_at, error=None, busy=False):
         # counted as a failure, a seat whose earlier wake-ups failed gave up at once (2026-11-24, benchlead).
         busy = (busy or desktop.BUSY in str(error) or gui_receipt.WAITING in str(error) or
                 gui_receipt.DESKTOP_BUSY in str(error) or antigravity.BUSY in str(error))
-        waits = desktop.WAITS.search(str(error))
-        if waits and mine.get("person_told") != waits.group(2):  # once for each wait, however often it is retried
-            mine["person_told"] = waits.group(2)
-            store._post(db, org_id, SYSTEM, [HUMAN], waits_text(member, waits))
-            store._event(db, org_id, member, "member.waits_for_person", {"flags": waits.group(1),
-                                                                         "since": waits.group(2)})
+        _tell_waits(store, db, org_id, member, mine, error)
         held = not busy and IN_USE in str(error)
         if held:
             mine["in_use"] = mine.get("in_use", 0) + 1

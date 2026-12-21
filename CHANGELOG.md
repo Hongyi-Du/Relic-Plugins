@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Large organizations open faster.** To show one page of a chat, Relic read the whole text of the last 5,000
+  messages, and an organization's overview went through every read mark it has. It now reads the text only of the
+  messages it shows and counts read marks together. In an organization with 42 members and 6,500 messages, the overview
+  is ready in about 0.12 s instead of 0.56 s, and its group chat in 54 ms instead of 71 ms.
+  - **大组织打开更快。** 以前显示一页聊天，要把最近 5000 条消息的正文全部读出来；取组织概况时，还要把每条已读记录都过一遍。
+    现在只读要显示的那几条的正文，已读记录合在一起数。42 个成员、6500 条消息的组织，概况从 0.56 秒降到约 0.12 秒，群聊从 71
+    毫秒降到 54 毫秒。
+- **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
+  an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
+  and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
+  saying which session, since when and for what. For a Codex chat you got that message only when a later wake-up found it
+  waiting; a turn Relic had started itself could wait for up to six hours without a word. Now you hear of that one too.
+  - **桌面版成员等你处理时，Relic 会告诉你。** 成员在 Claude 桌面版里的会话停在等你批准或等你回答时，Relic 以前当它能收消息，把下一次
+    叫醒塞到弹窗后面，也不告诉任何人。现在这样的会话算作在忙：发给它的消息先排队；等满一分钟，你会收到一条消息，说明是哪个会话、
+    从什么时候起、在等什么。Codex 聊天以前只有后来的叫醒碰上它在等，你才会收到这条消息；Relic 自己开的回合停住了，最长六小时都没人
+    告诉你，现在也会告诉你。
+- **A sleeping Desktop member no longer waits for one busy session.** When a Claude Desktop seat's session is not running,
+  a member's live Desktop session starts it, by preference the secretary-general's. While that one was in a turn, Relic
+  waited for it however long the turn took, even with other members' sessions idle: on 2026-12-20 a member stayed asleep
+  for 40 minutes that way. Now, five minutes after the message was written, any other member's idle session does it.
+  - **没在运行的桌面版成员，不再只等一个忙着的会话。** Claude 桌面版席位的会话没在运行时，要请一个在运行的成员桌面会话把它拉起来，
+    优先用秘书长的。以前秘书长的会话在忙，Relic 就一直等它，哪怕别的成员会话闲着：12-20 有个成员因此 40 分钟没醒。现在消息发出
+    满五分钟还没等到，就改请其他闲着的成员会话来拉。
 - **A seat's Desktop session titled otherwise can be started again.** When a Claude Desktop seat's session is not
   running, a member's live Desktop session starts it, and it was asked to find it by the title
   `<organization> · <member>`. A session that kept another title (one started for a task and seated afterwards) was
@@ -25,13 +48,27 @@
   - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
     较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
     更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
-- **New members start in the desktop app.** On Windows, a new Claude Code or Codex member opens in the Claude or Codex
-  desktop app when it is installed, so you find it there instead of in a terminal; existing seats keep their own
-  setting. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session works
-  again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
-  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，新加的 Claude Code、Codex 成员默认在桌面版里打开，不再
-    开在终端里找不到；已有席位保持原设置。给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用
-    （以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在 Codex 里打开。
+- **New members start in the desktop app.** On Windows, a new member that runs in Claude Code or Codex (**Command line
+  or desktop** in Add member, or a template's session seat) opens in the Claude or Codex desktop app when it is
+  installed, so you find it there instead of in a terminal. Members that run in the Relic App, and existing seats, stay
+  as they are. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session
+  works again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，在 Claude Code、Codex 里运行的新成员（「添加成员」里的
+    「命令行或桌面版」，或模板的「会话」席位）默认在桌面版里打开，不再开在终端里找不到。「在 App 里运行」的成员和已有席位不变。
+    给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用（以前 `claude --desktop` 会失败），新的
+    Codex 桌面版对话会在 Codex 里打开。
+- **A desktop member is offered only the settings that hold.** The Claude or Codex app runs a desktop member's turns
+  with its own settings, so a seat set to `workspace-write` could run with full access in the Codex app. Add member and
+  Edit setup no longer offer a desktop member permission and environment variables (nor, in Claude, a model and
+  effort); a line in their place says whose settings it follows. A new member given a permission or environment
+  variables runs on the command line, where every turn uses them, and the answer says so; asking for either together
+  with the desktop app is refused with the reason. An edit keeps every setting it does not name. A desktop member's
+  card shows the model the app really used, and none until that is known, not the one stored on the seat.
+  - **桌面版成员只给出真正起作用的设置。** 桌面版成员的回合由 Claude 或 Codex 应用按自己的设置跑，所以席位上写着
+    `workspace-write`，在 Codex 应用里跑的却可能是完全访问。现在「添加成员」和「改配置」选桌面版时不再给出权限和环境变量
+    （Claude 连模型和推理强度也不给），原位置写明它按哪里的设置走。给了权限或环境变量的新成员开在命令行，那里每一轮都用这些
+    设置，返回结果里会写明原因；要了这两项又指定桌面版的会被拒绝，并说明原因。改配置时没提到的设置都原样保留。桌面版成员名片
+    上的模型，改成应用实际用的那个（还不知道就不显示），不再是席位里存的那个。
 - **Four protocol bugs fixed.**
   - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
     notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once

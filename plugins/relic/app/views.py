@@ -435,7 +435,8 @@ def model_info(harness, surface, config, live, agent, lang=None):
     return info
 
 
-def member_view(store, org, name, seat, hub=None, act=None, unread=0, secretary=None, now=None, lang=None):
+def member_view(store, org, name, seat, hub=None, act=None, unread=0, secretary=None, now=None, lang=None, seats=None):
+    """One member as the App shows it. seats: the seats its session holds, when the caller has read them already."""
     now = now or time.time()
     carrier = seat.get("carrier") or ""
     meta = session_meta(carrier) if carrier and seat.get("harness") not in CHAT_HARNESSES else {}
@@ -447,15 +448,18 @@ def member_view(store, org, name, seat, hub=None, act=None, unread=0, secretary=
     tasks = [t for t in (org.get("tasks") or {}).values() if t.get("owner") == name]
     session, _, agent = carrier.partition("/")  # a subagent: "<parent session>/<agent id>"
     parent = next((n for n, s in (org.get("members") or {}).items() if agent and s.get("carrier") == session), None)
-    model = (live or {}).get("model") or config.get("model") or meta.get("model") or ""
+    # the desktop app runs a member with its own model, not the seat's: what its last turn ran with, or nothing
+    told = {} if surface == "desktop" else config
+    model, effort = told.get("model") or meta.get("model"), told.get("effort") or meta.get("effort")
+    if live is not None:
+        model, effort = live.get("model") or model, live.get("effort")
     doing = (live or {}).get("doing") or (doing_text(act) if act and now - act["at"] < 1800 else "")
     info = model_info(harness, surface, config, live, agent, lang)
     return {
         "name": name, "display": naming.display(seat, name, lang), "display_custom": bool(seat.get("display_name")),
         "avatar": prefs.avatar_url(org["id"], name),
         "role": seat.get("role", ""), "harness": harness, "harness_label": harness_label(harness, lang),
-        "surface": surface, "surface_label": surface_label(surface, lang), "model": model,
-        "effort": live.get("effort", "") if live is not None else config.get("effort") or meta.get("effort") or "",
+        "surface": surface, "surface_label": surface_label(surface, lang), "model": model or "", "effort": effort or "",
         "model_editable": info["editable"], "model_applies": info["applies"], "model_note": info["note"],
         "models": info["models"], "efforts": info["efforts"],
         "state": state, "detail": detail, "doing": doing,
@@ -466,16 +470,16 @@ def member_view(store, org, name, seat, hub=None, act=None, unread=0, secretary=
         "version": meta.get("version") or "", "embedded": bool(live) or config.get("surface") == "acp",
         "tasks": [{"id": t["id"], "title": t["title"], "status": t["status"]} for t in tasks],
         "has_transcript": bool(meta.get("path")),
-        "also_in": also_in(store, org["id"], carrier), "ex_officio": ex_officio(store, seat),
+        "also_in": also_in(store, org["id"], carrier, seats), "ex_officio": ex_officio(store, seat),
     }
 
 
-def also_in(store, org_id, carrier):
+def also_in(store, org_id, carrier, seats=None):
     """The other seats the member's session holds: [{org, org_name, member, role, kind, main}] (the card's "also in")."""
     if not carrier:
         return []
     out = []
-    for org, member, main in store.seats_of(carrier):
+    for org, member, main in store.seats_of(carrier) if seats is None else seats:
         if org["id"] != org_id:
             out.append({"org": org["id"], "org_name": org["name"], "member": member,
                         "role": (org["members"].get(member) or {}).get("role", ""), "kind": kind_of(org),
@@ -714,7 +718,9 @@ def snapshot(store, org_id, hub=None, lang=None):
     acts = latest_activity(store, org_id)
     unread = unread_counts(store, org_id)
     secretary = secretary_of(org)
-    members = [member_view(store, org, name, seat, hub, acts.get(name), unread.get(name, 0), secretary, now, lang)
+    seats = store.seats_of_all(seat["carrier"] for seat in (org.get("members") or {}).values() if seat.get("carrier"))
+    members = [member_view(store, org, name, seat, hub, acts.get(name), unread.get(name, 0), secretary, now, lang,
+                           seats=seats.get(seat.get("carrier"), []))
                for name, seat in (org.get("members") or {}).items()]
     tasks = sorted((org.get("tasks") or {}).values(), key=lambda t: int(t["id"][1:]) if t["id"][1:].isdigit() else 0)
     protocols = [{"id": p["id"], "title": p["title"], "strength": p["strength"], "status": p["status"],
@@ -813,18 +819,47 @@ def _message(row):
             "reply_to": row[7] if len(row) > 7 else None}
 
 
+def _outline(store, org_id, limit, before=None):
+    """The newest messages, newest first, without their bodies: enough to tell which chat each belongs to. Most messages
+    of an organization go to the same few groups of people, whose names are then read once."""
+    sql, args = "SELECT id, sender, recipients, at, %s FROM messages WHERE org_id=?" % (
+        "reply_to" if has_reply_to(store) else "NULL"), [org_id]
+    if before:
+        sql, args = sql + " AND id<?", args + [int(before)]
+    people = {}
+    out = []
+    for mid, sender, recipients, at, reply_to in _rows(store, sql + " ORDER BY id DESC LIMIT ?", args + [limit]):
+        to = people.get(recipients)
+        if to is None:
+            to = people[recipients] = json.loads(recipients)
+        out.append({"id": mid, "from": sender, "to": to, "at": at, "reply_to": reply_to})
+    return out
+
+
+def _full(store, ids):
+    """{id: message} for these messages, bodies included."""
+    out = {}
+    for i in range(0, len(ids), 400):
+        chunk = ids[i:i + 400]
+        for row in _rows(store, "SELECT %s FROM messages WHERE id IN (%s)" % (_columns(store), ",".join("?" * len(chunk))), chunk):
+            out[row[0]] = _message(row)
+    return out
+
+
 def chat_heads(store, org_id, depth=600):
     """For the contact list: each chat's latest message and the ids (with senders) of its recent messages, so the page
     can count what the person has not seen. Keys: "group", "member:<name>"."""
-    rows = _rows(store, "SELECT %s FROM messages WHERE org_id=? ORDER BY id DESC LIMIT ?" % _columns(store), (org_id, depth))
-    messages = [_message(row) for row in rows]
+    messages = _outline(store, org_id, depth)
     where = classify(reversed(messages), group_sent(store, org_id))
     heads = {}
     for m in messages:
-        head = heads.setdefault(where[m["id"]], {"last": {"id": m["id"], "from": m["from"], "body": m["body"][:140],
-                                                          "at": m["at"], "type": m["type"]}, "ids": []})
+        head = heads.setdefault(where[m["id"]], {"last": m["id"], "ids": []})
         if len(head["ids"]) < 99:
             head["ids"].append([m["id"], m["from"]])
+    latest = _full(store, [head["last"] for head in heads.values()])
+    for head in heads.values():
+        m = latest[head["last"]]
+        head["last"] = {"id": m["id"], "from": m["from"], "body": m["body"][:140], "at": m["at"], "type": m["type"]}
     return heads
 
 
@@ -1089,12 +1124,7 @@ def chat(store, org_id, kind="group", member=None, limit=400, before=None, lang=
     members, with organization notices in between; private: the person and one member. Replies stay in their thread:
     a thread's first message carries thread {count, last_at, people}."""
     org = store.get(org_id)
-    sql = "SELECT %s FROM messages WHERE org_id=?" % _columns(store)
-    args = [org_id]
-    if before:
-        sql += " AND id<?"
-        args.append(int(before))
-    messages = [_message(r) for r in _rows(store, sql + " ORDER BY id DESC LIMIT 5000", args)]
+    messages = _outline(store, org_id, 5000, before)
     where = classify(reversed(messages), group_sent(store, org_id))
     key = "group" if kind == "group" else "member:%s" % member
     in_chat = [m for m in messages if where[m["id"]] == key]
@@ -1103,8 +1133,10 @@ def chat(store, org_id, kind="group", member=None, limit=400, before=None, lang=
         if m.get("reply_to"):
             replies.setdefault(m["reply_to"], []).append(m)
     matching = [m for m in in_chat if not m.get("reply_to")]
-    picked = list(reversed(matching[:limit]))
     more = len(matching) > limit
+    ids = [m["id"] for m in reversed(matching[:limit])]
+    full = _full(store, ids)  # only the messages shown are read with their bodies
+    picked = [full[i] for i in ids if i in full]
     for m in picked:
         thread = replies.get(m["id"])
         if thread:
