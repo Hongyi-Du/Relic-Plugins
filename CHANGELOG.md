@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Only what you type is your word, and only that ends a Stop.** When sessions a member had started ended their turns,
+  the Claude desktop app put a notice into the member's session, and Relic took it for something you had typed: members
+  could read it as your words (`work op=said`), a message quoting it got Relic's check that the words are yours, and you
+  counted as being at the computer. Any notice, a finished background task or another session's message too, also ended
+  a Stop or Stop all: once, a stop was undone after 107 seconds with nothing typed. Now a notice is nobody's word and
+  ends nothing. What the app puts in front of your own words (its reminders, the page you have open) is no longer kept
+  as part of them. Slash commands, pictures and messages in the Relic App still end a Stop, as before.
+  - **只有你打的字才算你说的话，也只有它能解除停止。** 成员开的会话跑完一轮时，Claude 桌面版会往成员的会话里塞一条通知，Relic
+    以前把它当成你打的字：成员能把它当你的原话读到（`work op=said`），引用它的消息会被 Relic 标成「核对过是人说的」，还会算作你
+    在电脑前。任何自动通知（后台任务跑完、别的会话发来的消息）也会解除「停止」和「全部停止」：有一次，停止 107 秒后就被解除了，
+    而当时没有人打过字。现在自动通知不算任何人说的话，也解除不了停止。应用自己贴在你的话前面的内容（提示、你正开着的页面）也不再
+    算进你的话里。斜杠命令、图片和在 Relic App 里发的消息照旧能解除停止。
 - **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
   an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
   and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
