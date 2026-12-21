@@ -418,11 +418,10 @@ public sealed partial class MainWindow
         finally
         {
             root.SizeChanged -= Resize;
-            // WinUI keeps the items of a SelectorBar when the bar is gone, and
-            // with them all that their handlers reach: the whole closed screen.
+            // These handlers reach the items they are set on. WinUI took each
+            // such pair for in use, and with them the whole closed screen.
             foreach (var tab in tabs.Values)
             { tab.Item.PointerEntered -= EnterNavigation; tab.Item.PointerExited -= LeaveNavigation; }
-            navigationBar.Items.Clear();
         }
     }
     private async Task HarnessSettings(StackPanel content)

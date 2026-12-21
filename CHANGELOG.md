@@ -40,9 +40,11 @@
   told.
   - **打开「运行监控」不再卡一下。** 列表、下拉框和图表以前虽然分几轮建，却都挤在同一帧里排版，慢机器上这一帧要 0.29 秒。现在每一帧
     只填几行，填的时候窗口高度不变。科研面板也改成这样。组织架构图打开时只画一次卡片，不再每收到一次尺寸就重画一遍。
-- **A closed panel leaves the memory.** The App kept the first research panel it opened, with every row in it, and the first
-  overview's data until it was closed itself. They made every cleaning of its memory take longer.
-  - **面板关掉就释放内存。** 以前第一次打开的科研面板（连同里面每一行）和第一次总览的数据，会一直留到退出 App，每次清理内存都因此更久。
+- **What you close leaves the memory.** The App kept every settings screen, every overview, every form that was saved and
+  the first research panel, with every row in it, until it was closed itself. The more of them had been open, the longer
+  each cleaning of its memory took.
+  - **关掉的界面就释放内存。** 以前每次打开的设置和总览、每张保存过的表单，还有第一次打开的科研面板（连同里面每一行），关掉后
+    仍留在内存里，直到退出 App。开过的越多，每次清理内存越久。
 - **The first clicks after a restart of the computer no longer wait for the disk.** Windows loads the code for the mouse
   wheel, for menus and for typing when each is first used, and .NET reads the time zones when it first shows a date. The
   window stood still meanwhile: on a slow disk up to 1.4 s in the first turn of the wheel, and once 2.3 s in the first
