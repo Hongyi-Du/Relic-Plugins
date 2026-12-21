@@ -7,7 +7,7 @@ end = time.time() + minutes * 60; number = 0
 while time.time() < end:
     number += 1
     for profile in ("person-shape", "large"):
-        for budget in ("1000000", "3C00000"):
+        for budget in ("1000000",):
             for version in ("app", "main"):
                 if time.time() > end: break
                 out = Path("measured") / f"{number}-{profile}-{budget}-{version}"

@@ -1,6 +1,6 @@
 # A temporary tag, never merged: how long the window waits while old messages come in, with the collection budget of the tests and of a desktop computer.
 name: Native responsiveness
-run-name: Waits with a larger collection budget
+run-name: Waits of the final code and main
 on:
   workflow_dispatch:
 permissions:
@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3]
+        machine: [1, 2, 3, 4]
+        scale: [100, 150]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,9 +25,14 @@ jobs:
       - run: |
           Copy-Item hunt/main/NativeChatList.cs native/windows/Relic/NativeChatList.cs -Force
           Copy-Item hunt/main/ConversationPresentation.cs native/windows/Relic.Core/ConversationPresentation.cs -Force
+          foreach ($f in 'native/windows/Relic/NativeChatList.cs', 'native/windows/Relic.Core/ConversationPresentation.cs') { (Get-Item $f).LastWriteTime = Get-Date }
           dotnet publish native/windows/Relic/Relic.csproj -c Release -p:Platform=x64 -o native-build/main -nologo -v:q
-      - run: ./scripts/visual/windows-display.ps1 -Scale 150
+          foreach ($name in 'Relic.dll', 'Relic.Core.dll') {
+            $app, $main = 'app', 'main' | ForEach-Object { (Get-FileHash "native-build/$_/$name").Hash }; "$name $app $main"
+            if ($app -eq $main) { throw "$name is the same in both builds" }
+          }
+      - run: ./scripts/visual/windows-display.ps1 -Scale ${{ matrix.scale }}
       - run: (Get-CimInstance Win32_Processor).Name
       - env:
           RELIC_RECORD_ONLY: '1'
-        run: python -X utf8 hunt/waits.py 150 20
+        run: python -X utf8 hunt/waits.py ${{ matrix.scale }} 20
