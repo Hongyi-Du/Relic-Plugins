@@ -442,8 +442,8 @@ internal sealed class NativeChatList : Grid
     // rows read the first built one further down while the row above it was
     // still unbuilt; that row then grew 70 px and moved it. Without them, a
     // view of unbuilt rows had no anchor at all and the page opened at its
-    // first row.
-    internal VirtualRows.ReadingAnchor? ReadVisibleAnchor(ScrollViewer viewport)
+    // first row. With drawn, only a row whose content is on the page counts.
+    internal VirtualRows.ReadingAnchor? ReadVisibleAnchor(ScrollViewer viewport, bool drawn = false)
     {
         // Everything inserted goes above every row in view, so keeping any one
         // of them in place keeps them all. Take the first row that starts in
@@ -455,7 +455,7 @@ internal sealed class NativeChatList : Grid
         foreach (var (host, binding) in mounted)
         {
             // A container just placed for another row may not have moved there yet.
-            if (binding.Entry.Row.Key is not { } key || !(ReadyHost(host) || PlacedHost(host))) continue;
+            if (binding.Entry.Row.Key is not { } key || !(ReadyHost(host) || !drawn && PlacedHost(host))) continue;
             // Paging controls and date separators may disappear when older
             // data arrives. Preserve a real timeline item the person reads.
             if (!key.StartsWith("message:", StringComparison.Ordinal)

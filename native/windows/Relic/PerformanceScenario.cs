@@ -409,18 +409,17 @@ public sealed partial class MainWindow
         var expectedAnchorPage = -1;
         VirtualRows.ReadingAnchor? expectedReadingAnchor = null;
         var observedAnchorCases = 0;
-        void ObserveReadingAnchor()
-        {
-            if (expectedAnchorPage == chatPages && loadingOlder && chatScroll.VerticalOffset < 32)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
-        }
+        var insertionObserved = false;
         void ObserveItemsReplacing()
         {
-            // A far scroll may initially expose only unmaterialized hosts.
-            // Observe the actual old content immediately before its replacement,
-            // without creating a row or steering the product's scroll state.
-            if (expectedAnchorPage >= 0 && chatPages == expectedAnchorPage + 1 && loadingOlder)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
+            // What the person can read right before the older page goes in, and
+            // where: the first message drawn in the view. A row that is still
+            // an empty place with an estimated height is not that. Taking one,
+            // seen when the view had just reached the top, compared the place
+            // after the insertion with one that no message ever had.
+            if (insertionObserved || expectedAnchorPage < 0 || chatPages != expectedAnchorPage + 1 || !loadingOlder) return;
+            insertionObserved = true;
+            expectedReadingAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true);
         }
         var diagnostics = new JsonObject(); var checkpoints = new JsonArray(); var inputEvents = new JsonArray();
         diagnostics["checkpoints"] = checkpoints; diagnostics["events"] = inputEvents;
@@ -489,7 +488,6 @@ public sealed partial class MainWindow
                 if (chatScroll.VerticalOffset < 32) topWheelEvents++;
             }
             ObserveWheel("chatScroll", args);
-            ObserveReadingAnchor();
         };
         Microsoft.UI.Xaml.Input.PointerEventHandler rootWheel = (_, args) => { rootWheelEvents++; ObserveWheel("root", args); };
         Microsoft.UI.Xaml.Input.KeyEventHandler endKey = (_, args) =>
@@ -505,7 +503,6 @@ public sealed partial class MainWindow
             if (args.IsIntermediate) return;
             viewEvents++;
             if (chatScroll.VerticalOffset < 32) topEvents++;
-            ObserveReadingAnchor();
             if (inputEvents.Count < 16) inputEvents.Add(new JsonObject { ["event"] = "ViewChanged", ["vertical_offset"] = chatScroll.VerticalOffset,
                 ["keep_latest"] = keepLatest, ["loading_older"] = loadingOlder });
         };
@@ -632,7 +629,7 @@ public sealed partial class MainWindow
             while (chatMore)
             {
                 var beforeIds = MessageIds(); var beforePages = chatPages; var beforeViews = viewEvents; var beforeWheels = wheelEvents;
-                expectedAnchorPage = beforePages; expectedReadingAnchor = null;
+                expectedAnchorPage = beforePages; expectedReadingAnchor = null; insertionObserved = false;
                 var alreadyAtTop = chatScroll.VerticalOffset <= 1;
                 if (alreadyAtTop)
                 {
@@ -660,7 +657,7 @@ public sealed partial class MainWindow
                     observedAnchorCases++;
                     anchorObservation = new JsonObject { ["observed"] = true, ["key"] = expectedAnchor.Key,
                         ["before_viewport_top"] = expectedAnchor.ViewportTop, ["after_viewport_top"] = restoredAnchor.ViewportTop,
-                        ["source"] = "Actual old message during scroll or immediately before ItemsSource replacement" };
+                        ["source"] = "First message drawn in the view right before the older page went in" };
                 }
                 else anchorObservation = new JsonObject { ["observed"] = false,
                     ["reason"] = "No drawn message intersected the viewport before replacement; placeholders are not reading anchors" };
