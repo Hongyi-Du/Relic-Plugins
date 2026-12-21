@@ -5,6 +5,7 @@ Relic tells from the keyboard, the mouse and the window in front whether the per
 away nobody waits for them: a question goes ahead with its recommendation, the harnesses' question tools are refused
 with the reason, a turn does not end on a question, and a woken member is told to run on its own. The person's words
 that a member relays carry Relic's check, so the member who gets them need not ask the person again."""
+import ctypes
 import importlib.util
 import os
 import sys
@@ -54,6 +55,43 @@ class Fixture(unittest.TestCase):
         return relic_hook.respond(dict(event, session_id=session), self.store)
 
 
+def in_front(program, pixels, primary=False, scale=1.0, mode=True):
+    """Windows as Relic sees it: a window without a title bar fills a screen of that many pixels, and nobody has touched
+    the keyboard or the mouse for twenty minutes. The size GetMonitorInfo gives a process like Python is a scaled one."""
+    user32, kernel32 = mock.MagicMock(), mock.MagicMock()
+    left, (width, height) = 0 if primary else 3840, (round(side / scale) for side in pixels)
+
+    def place(_, out):
+        box = getattr(out._obj, "rcMonitor", out._obj)
+        box.left, box.top, box.right, box.bottom = left, 0, left + width, height
+        if box is not out._obj:
+            out._obj.dwFlags, out._obj.szDevice = int(primary), "DISPLAY10"
+        return 1
+
+    def current_mode(device, which, out):
+        assert (device, which) == ("DISPLAY10", 0xFFFFFFFF)
+        out._obj.dmPelsWidth, out._obj.dmPelsHeight = pixels
+        return int(mode)
+
+    def image(handle, flags, path, size):
+        path.value = "C:/Programs/%s.exe" % program
+        return 1
+
+    def last_input(out):
+        out._obj.dwTime = 1_000_000
+        return 1
+
+    user32.GetLastInputInfo.side_effect = last_input
+    kernel32.GetTickCount.return_value = 1_000_000 + 2 * IDLE_AFTER * 1000
+    user32.GetWindowRect.side_effect = user32.GetMonitorInfoW.side_effect = place
+    user32.EnumDisplaySettingsW.side_effect = current_mode
+    user32.GetWindowLongW.return_value = 0x14000000  # WS_VISIBLE | WS_CLIPSIBLINGS
+    kernel32.QueryFullProcessImageNameW.side_effect = image
+    with mock.patch.object(ctypes, "windll", mock.Mock(user32=user32, kernel32=kernel32), create=True), \
+            mock.patch.object(store_module.sys, "platform", "win32"):
+        return store_module.presence()
+
+
 class Presence(Fixture):
     def test_the_override_sets_it(self):
         self.assertTrue(store_module.presence()["at_computer"])
@@ -83,6 +121,25 @@ class Presence(Fixture):
             seen = store_module.presence()
         self.assertEqual(seen["game"], "VALORANT")
         self.assertTrue(seen["at_computer"], "a game in front: at the computer whatever the input")
+
+    def test_a_small_second_screen_is_nobody_at_the_computer(self):
+        """2026-12-21: the little screen on the graphics card is always filled by its own program. Whenever that window
+        was in front, Relic took the person for being there, and nobody ran on their own."""
+        os.environ.pop("RELIC_PRESENCE")
+        for name, program, pixels, screen, there in (
+                ("the screen of a graphics card", "LightningPanel", (1280, 800), {}, False),
+                ("a tall narrow one in a case", "Panel", (480, 1920), {}, False),
+                ("a film on a normal second screen", "vlc", (1920, 1080), {}, True),
+                ("the same, which GetMonitorInfo calls 1280x720", "vlc", (1920, 1080), {"scale": 1.5}, True),
+                ("a film on the main screen", "vlc", (3840, 2160), {"primary": True, "scale": 1.5}, True),
+                ("a film on a small laptop", "vlc", (1366, 768), {"primary": True}, True),
+                ("a game, known by its name, on any screen", "Hearthstone", (1280, 800), {}, True),
+                ("a second screen that does not tell its size", "vlc", (1280, 800), {"mode": False}, True)):
+            with self.subTest(name):
+                seen = in_front(program, pixels, **screen)
+                self.assertEqual(seen["foreground"], program)
+                self.assertEqual(seen["idle_seconds"], 2 * IDLE_AFTER)
+                self.assertIs(seen["at_computer"], there)
 
     def test_typing_to_a_member_or_in_the_app_counts_as_around(self):
         self.leave()

@@ -90,6 +90,14 @@
   - **大组织打开更快。** 以前显示一页聊天，要把最近 5000 条消息的正文全部读出来；取组织概况时，还要把每条已读记录都过一遍。
     现在只读要显示的那几条的正文，已读记录合在一起数。42 个成员、6500 条消息的组织，概况从 0.56 秒降到约 0.12 秒，群聊从 71
     毫秒降到 54 毫秒。
+- **A small screen in the computer no longer passes for a person.** A full-screen window in front counts as somebody at
+  the computer, as with a film or a game. The little screen on a graphics card, a cooler or a case is always filled by its
+  own program, though. While that window was in front, Relic took you for being there however long you had been away, and
+  members waited for you instead of going on. A full-screen window on a second screen with fewer than 900 pixels on its
+  short side no longer counts. The main screen, a normal second screen and the games Relic knows count as before.
+  - **机箱里的小屏不再被当成有人在。** 前台是全屏窗口时，Relic 认为你在电脑前，比如在看片、玩游戏。但是显卡、散热器或机箱上的小屏，
+    一直被它自己的程序占满。那个窗口在前台时，不管你离开多久，Relic 都认为你还在，成员就一直等你，不会自己接着干。现在，副屏短边
+    不到 900 像素时，上面的全屏窗口不再算数；主屏、正常大小的副屏，还有 Relic 认识的游戏，都和以前一样。
 - **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
   an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
   and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
