@@ -448,7 +448,7 @@ public sealed partial class MainWindow
             await Task.Delay(700);
         }
         finally { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Frame; }
-        if (replaced > 0) throw new InvalidOperationException($"{notches} notches of the wheel replaced every message on the screen {replaced} times");
+        if (replaced > 0 && Environment.GetEnvironmentVariable("RELIC_RECORD_ONLY") != "1") throw new InvalidOperationException($"{notches} notches of the wheel replaced every message on the screen {replaced} times");
         return moved;
     }
 
@@ -464,7 +464,7 @@ public sealed partial class MainWindow
         var wanted = Math.Min(notches * notch, start);  // a chat may start sooner
         record["wheel_up"] = new JsonObject { ["notches"] = notches, ["notch"] = Math.Round(notch, 1), ["view"] = chatScroll.ViewportHeight,
             ["wanted"] = Math.Round(wanted), ["moved"] = Math.Round(moved) };
-        if (notch < chatScroll.ViewportHeight * .1 || moved < wanted * .8)
+        if (Environment.GetEnvironmentVariable("RELIC_RECORD_ONLY") != "1" && (notch < chatScroll.ViewportHeight * .1 || moved < wanted * .8))
             throw new InvalidOperationException($"One notch of the wheel moved the chat by {notch:F0} in a view of {chatScroll.ViewportHeight:F0}, {notches} fast ones by {moved:F0}");
     }
 
@@ -490,7 +490,7 @@ public sealed partial class MainWindow
                 await WaitForMarkdown(); await PerformanceYield();
                 var place = stream.ReadAnchor(chatScroll, key)?.ViewportTop;
                 cases.Add((JsonNode)new JsonObject { ["key"] = key, ["above"] = rows[index - 1].Estimate, ["view"] = chatScroll.ViewportHeight, ["restored"] = restored, ["top"] = place });
-                if (!restored || place is not { } actual || Math.Abs(actual - top) > 1)
+                if (Environment.GetEnvironmentVariable("RELIC_RECORD_ONLY") != "1" && (!restored || place is not { } actual || Math.Abs(actual - top) > 1))
                     throw new InvalidOperationException($"The row below a long message is at {(place is { } found ? found.ToString("F1") + " px" : "no place in the view")}, not at {top:F0} px: {key}");
             }
         }
