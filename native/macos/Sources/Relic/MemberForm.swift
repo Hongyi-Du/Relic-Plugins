@@ -26,6 +26,14 @@ struct MemberForm: View {
     @State private var original = Node()
     @State private var loading = true
     @State private var sessionsLoading = false
+    // The desktop app runs a member with its own settings, so the form does not offer the ones it would not follow:
+    // permission and variables, and for Claude the model and effort too (a Codex chat keeps those it started with).
+    private var onDesktop: Bool { surface == "gui" }
+    private var offersModel: Bool { !onDesktop || hostHarness == "codex" }
+    private var keptPermission: String {
+        let offered = options[hostHarness == "codex" ? "codex_sandboxes" : "claude_modes"].rows.map(\.text)
+        return offered.contains(original["permission"].text) ? original["permission"].text : offered.first ?? ""
+    }
     private var submitLabel: String {
         if !m.editMember.isEmpty { return "common.save" }
         if mode == "existing" { return "member.bind" }
@@ -176,23 +184,29 @@ struct MemberForm: View {
                     let parts = kind.split(separator: "/").map(String.init)
                     let title = m.t(parts[1] == "gui" ? "member.harness_gui" : "member.harness_cli", ["harness": harnesses.first { $0["id"].text == parts[0] }?["title"].text ?? parts[0]])
                     HStack(spacing: 10) {
-                        NativeRadio(selected: Binding(get: { kind == hostHarness + "/" + surface }, set: { if $0 { hostHarness = parts[0]; surface = parts[1]; permission = options[hostHarness == "codex" ? "codex_sandboxes" : "claude_modes"].rows.first?.text ?? "" } }), accessibleName: title)
+                        NativeRadio(selected: Binding(get: { kind == hostHarness + "/" + surface }, set: { if $0 { hostHarness = parts[0]; surface = parts[1]; permission = keptPermission } }), accessibleName: title)
                         ReferenceLabel(title, size: 12.5, weight: 700, color: RelicStyle.secondary, lines: 0).frame(maxWidth: .infinity, alignment: .leading)
                     }.padding(.horizontal, 12).padding(.vertical, 10).modifier(RecordedSurface(background: .clear, border: RelicStyle.border, borderWidth: 1, radius: 10, kind: "card"))
                 }
             }
             if !Capabilities.automatic(m.platform, harness: original["harness"].text, surface: original["surface"].text) { ReferenceLabel(m.t("member.choose_supported_host"), size: 14, color: RelicStyle.muted, lines: 0) }
         }
-        HStack(alignment: .top, spacing: 12) {
-            field("common.model", placeholder: "member.model_placeholder", text: $model)
-            NativeFormField(title: m.t("member.effort")) { ReferenceSelectField(title: m.t("member.effort"), selection: $effort, options: options["efforts"].rows.map { ($0.text, $0.text.isEmpty ? m.t("common.default_effort") : $0.text) }, pointSize: 12.5) }
+        if offersModel {
+            HStack(alignment: .top, spacing: 12) {
+                field("common.model", placeholder: "member.model_placeholder", text: $model)
+                NativeFormField(title: m.t("member.effort")) { ReferenceSelectField(title: m.t("member.effort"), selection: $effort, options: options["efforts"].rows.map { ($0.text, $0.text.isEmpty ? m.t("common.default_effort") : $0.text) }, pointSize: 12.5) }
+            }
         }
         field("member.work_folder", placeholder: "member.host_folder_placeholder", text: $folder)
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: onDesktop ? .bottom : .top, spacing: 12) {
             NativeFormField(title: m.t("member.environment")) { ReferenceSelectField(title: m.t("member.environment"), selection: $environment, options: [("local", m.t("member.env_local")), ("worktree", m.t("member.env_worktree"))], pointSize: 12.5) }
-            NativeFormField(title: m.t("member.permission")) { ReferenceSelectField(title: m.t("member.permission"), selection: $permission, options: options[hostHarness == "codex" ? "codex_sandboxes" : "claude_modes"].rows.map { ($0.text,$0.text) }, pointSize: 12.5) }
+            if onDesktop {
+                ReferenceLabel(m.t(hostHarness == "codex" ? "member.desktop_codex" : "member.desktop_claude"), size: 12.5, color: RelicStyle.muted, lines: 0).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                NativeFormField(title: m.t("member.permission")) { ReferenceSelectField(title: m.t("member.permission"), selection: $permission, options: options[hostHarness == "codex" ? "codex_sandboxes" : "claude_modes"].rows.map { ($0.text,$0.text) }, pointSize: 12.5) }
+            }
         }
-        NativeFormField(title: m.t("member.env_vars")) { NativeTextArea(placeholder: m.t("member.env_placeholder"), text: $env, rows: 3, pointSize: 11.5, voice: false) }
+        if !onDesktop { NativeFormField(title: m.t("member.env_vars")) { NativeTextArea(placeholder: m.t("member.env_placeholder"), text: $env, rows: 3, pointSize: 11.5, voice: false) } }
         if m.editMember.isEmpty { toggle("member.start_now", value: $start) }
     }
 
@@ -212,6 +226,8 @@ struct MemberForm: View {
             var payload = original.object
             let changed: [String: Any] = ["name": seat, "role": role.trimmingCharacters(in: .whitespacesAndNewlines), "harness": hostHarness, "surface": surface, "model": model.trimmingCharacters(in: .whitespacesAndNewlines), "folder": folder.trimmingCharacters(in: .whitespacesAndNewlines), "effort": effort, "permission": permission, "environment": environment, "env": env, "start": m.editMember.isEmpty && start, "edit": !m.editMember.isEmpty]
             payload.merge(changed) { _, new in new }
+            // What the form does not show is not sent: an edit keeps what the seat has.
+            for key in (onDesktop ? ["permission", "env"] : []) + (offersModel ? [] : ["model", "effort"]) { payload.removeValue(forKey: key) }
             try await m.post(Client.org(org, "/seat"), payload)
             m.notice = m.t(!m.editMember.isEmpty ? "member.edit_saved" : start ? "member.starting_first" : "member.seat_created", ["name": seat])
         }
