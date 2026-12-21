@@ -22,13 +22,7 @@ public sealed partial class MainWindow
     private StackPanel? researchBody;
     private readonly HashSet<string> researchOpen = [];
     private readonly Dictionary<string, JsonArray> researchDetails = [];
-    // Like the monitor: the panel is a list of keyed items; a refresh keeps every item whose key did not change and
-    // builds the changed ones a few per dispatcher turn, so that no turn holds the UI thread for long. The list is
-    // short (the server lists the newest 100 results), so every row is built once and then kept.
-    private readonly record struct ResearchItem(string Key, double Estimate, Func<FrameworkElement> Build);
-    private readonly List<string> researchShown = new();
-    private int researchDraw;
-    private const int ResearchBuildsPerTurn = 6;
+    private FramedLists? researchLists;  // while the panel is open; the server lists the newest 100 results
 
     private async Task OpenResearch()
     {
@@ -39,10 +33,9 @@ public sealed partial class MainWindow
             researchTimer.Tick += (_, _) => { if (researchBody != null) _ = ReadResearch(); };
         }
         researchOrg = org; researchDrawnText = ""; researchLatest = ""; researchOpen.Clear(); researchDetails.Clear();
-        researchShown.Clear();
         // Transparent, not null: the whole panel reports the pointer, so a refresh waits while it is over the rows and
         // never replaces a button between its press and its release.
-        var body = new StackPanel { Spacing = 10, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        var body = new StackPanel { Spacing = 10, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), MinHeight = DialogContentHeight };
         AutomationProperties.SetAutomationId(body, "research-workbench");
         body.PointerEntered += (_, _) => researchPointerOver = true;
         body.PointerExited += (_, _) =>
@@ -50,12 +43,16 @@ public sealed partial class MainWindow
             researchPointerOver = false;
             if (researchPending && researchBody == body) { researchPending = false; DrawResearch(); }
         };
-        researchBody = body;
+        researchBody = body; var lists = researchLists = new FramedLists("research", (body, 4));
         researchView = new JsonObject { ["empty"] = org.Length == 0 ? T("wb.choose_org") : T("common.loading") };
         DrawResearch();
-        if (org.Length > 0) { researchTimer.Start(); _ = ReadResearch(); }
+        lists.Round();
+        var read = Task.CompletedTask;
+        if (org.Length > 0) { researchTimer.Start(); read = ReadResearch(); }
+        // The dialog keeps one height while the panel fills, then takes the height of what is in it.
+        lists.Finished = () => { if (read.IsCompleted) body.MinHeight = 0; };
         try { await Show(T("wb.title"), body, 1100); }
-        finally { researchTimer.Stop(); researchBody = null; researchPointerOver = false; researchPending = false; researchDraw++; }
+        finally { lists.Stop(); if (researchLists == lists) { researchTimer.Stop(); researchBody = null; researchLists = null; researchPointerOver = false; researchPending = false; } }
     }
 
     private async Task ReadResearch()
@@ -84,49 +81,22 @@ public sealed partial class MainWindow
 
     private void DrawResearch()
     {
-        var body = researchBody;
-        if (body == null) return;
+        if (researchLists == null) return;
         researchDrawnText = researchLatest;
-        var items = ResearchItems();
-        var draw = ++researchDraw;
-        void Step(int from)
-        {
-            if (draw != researchDraw || researchBody != body) return;  // a newer draw, or the panel closed
-            var built = 0; var i = from;
-            for (; i < items.Count && built < ResearchBuildsPerTurn; i++)
-            {
-                if (i < researchShown.Count && i < body.Children.Count && researchShown[i] == items[i].Key) continue;
-                var element = items[i].Build();
-                if (i < body.Children.Count) body.Children[i] = element; else body.Children.Add(element);
-                if (i < researchShown.Count) researchShown[i] = items[i].Key; else researchShown.Add(items[i].Key);
-                built++;
-            }
-            if (i < items.Count)
-            {
-                var next = i;
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Step(next));
-                return;
-            }
-            while (body.Children.Count > items.Count) body.Children.RemoveAt(body.Children.Count - 1);
-            if (researchShown.Count > items.Count) researchShown.RemoveRange(items.Count, researchShown.Count - items.Count);
-        }
-        Step(0);
+        researchLists.Draw(0, ResearchItems());
     }
 
-    private List<ResearchItem> ResearchItems()
+    private List<FramedLists.Item> ResearchItems()
     {
         var view = researchView;
-        var items = new List<ResearchItem>();
-        // VirtualRows keys are "<row>|<content>": the part before the bar names the row (its remembered height, its place
-        // when rows are replaced), the rest changes whenever what it draws changes. A new language or theme builds every
-        // row again.
+        var items = new List<FramedLists.Item>();
+        // A new language or theme builds every row again.
         var look = presentationVersion + "/" + words.Language + "/";
-        void Add(string row, string content, Func<FrameworkElement> build, double estimate = 90) =>
-            items.Add(new(row.Replace("|", "/") + "|" + look + content, estimate, build));
+        void Add(string row, string content, Func<FrameworkElement> build) => items.Add(new(look + row + "|" + content, build));
         if (view["sections"] is not JsonArray)
         {
             var empty = view.Text("empty").Length > 0 ? view.Text("empty") : T("wb.none");
-            Add("empty", empty, () => Quiet(empty, 13), 24);
+            Add("empty", empty, () => Quiet(empty, 13));
             return items;
         }
         Add("head", view["subtitle"]?.ToJsonString() + view["summary"]?.ToJsonString(), () =>
@@ -139,14 +109,14 @@ public sealed partial class MainWindow
                 card.Children.Add(Tagged(n == 0 ? Heading(summary[n].Text(), 14) : Quiet(summary[n].Text(), 12.5), "research-summary-" + n));
             head.Children.Add(Card(card));
             return head;
-        }, 130);
+        });
         Add("actions", view["actions"]?.ToJsonString() ?? "", () =>
         {
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
             foreach (var action in view.Rows("actions"))
                 actions.Children.Add(Tagged(ResearchButton(action), "research-action-" + action.Text("id")));
             return actions;
-        }, 44);
+        });
         foreach (var section in view.Rows("sections"))
         {
             var sectionId = section.Text("id");
@@ -155,17 +125,16 @@ public sealed partial class MainWindow
                 var heading = Tagged(Heading(section.Text("title"), 14), "research-section-" + sectionId);
                 heading.Margin = new Thickness(0, 8, 0, 0);
                 return heading;
-            }, 34);
+            });
             var rows = section.Rows("rows");
             if (rows.Count == 0)
-                Add("empty-" + sectionId, section.Text("empty"), () => Tagged(Quiet(section.Text("empty")), "research-empty-" + sectionId), 22);
+                Add("empty-" + sectionId, section.Text("empty"), () => Tagged(Quiet(section.Text("empty")), "research-empty-" + sectionId));
             foreach (var row in rows)
             {
                 var id = ResearchWorkbench.RowId(row);
                 var open = researchOpen.Contains(id);
                 var details = researchDetails.TryGetValue(id, out var loaded) ? loaded.ToJsonString() : "";
-                Add(id, row!.ToJsonString() + "/" + open + "/" + details, () => ResearchRow(row),
-                    44 + 18 * row.Rows("lines").Count + (open ? 18 * (row.Rows("more").Count + 4) : 0));
+                Add(id, row!.ToJsonString() + "/" + open + "/" + details, () => ResearchRow(row));
             }
         }
         return items;
