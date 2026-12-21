@@ -1,19 +1,18 @@
-# A temporary tag, never merged: runs the history phase again and again and names the function of a crash (exit code 0xC0000409, run 50751483114).
+# A temporary tag, never merged: how long the window waits while old messages come in, with the collection budget of the tests and of a desktop computer.
 name: Native responsiveness
-run-name: Looking for a crash
+run-name: Waits with a larger collection budget
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  hunt:
+  waits:
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        version: [app, main]
-        machine: [1, 2, 3, 4, 5]
+        machine: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -21,23 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install psutil
-      - if: ${{ matrix.version == 'main' }}
-        run: |
+      - run: dotnet publish native/windows/Relic/Relic.csproj -c Release -p:Platform=x64 -o native-build/app -nologo -v:q
+      - run: |
           Copy-Item hunt/main/NativeChatList.cs native/windows/Relic/NativeChatList.cs -Force
           Copy-Item hunt/main/ConversationPresentation.cs native/windows/Relic.Core/ConversationPresentation.cs -Force
-      - run: dotnet publish native/windows/Relic/Relic.csproj -c Release -p:Platform=x64 -o native-build/app -nologo -v:q
-      - run: ./scripts/visual/windows-display.ps1 -Scale 100
-      - name: Keep a dump if the App crashes
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Relic.exe'
-          New-Item -Path $key -Force | Out-Null
-          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\performance\crash-dumps" -Force | Out-Null
-          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 0 -Force | Out-Null
-          New-ItemProperty -Path $key -Name CustomDumpFlags -PropertyType DWord -Value 0x1965 -Force | Out-Null
-          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 8 -Force | Out-Null
-          New-Item -ItemType Directory -Force performance/crash-dumps | Out-Null
-          (Get-CimInstance Win32_Processor).Name; Test-Path 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
-      - name: Run the history phase for 40 minutes
-        env:
+          dotnet publish native/windows/Relic/Relic.csproj -c Release -p:Platform=x64 -o native-build/main -nologo -v:q
+      - run: ./scripts/visual/windows-display.ps1 -Scale 150
+      - run: (Get-CimInstance Win32_Processor).Name
+      - env:
           RELIC_RECORD_ONLY: '1'
-        run: python -X utf8 hunt/hunt.py ${{ matrix.version }} person-shape history 100 40
+        run: python -X utf8 hunt/waits.py 150 20
