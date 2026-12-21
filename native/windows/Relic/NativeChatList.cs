@@ -230,8 +230,14 @@ internal sealed class NativeChatList : Grid
         list.ItemsSource = entries;
         list.ContainerContentChanging += ContainerChanging;
         list.Loaded += (_, _) => BindViewport();
+        string? lastLayout = null;
         list.LayoutUpdated += (_, _) =>
         {
+            if (WheelLog != null && Followed != null && Viewport is { } logged) // temporary
+            {
+                var line = $"layout view {logged.VerticalOffset:F1} of {logged.ScrollableHeight:F1} {Followed} {Where(Followed, logged)} rows {First(logged)} pending {pendingShift:F2} keeping " + string.Join(" ", keeping.Select(room => $"{room.Entry.Row.Key}#{room.Entry.Index}:{room.Given:F1}>{room.Wanted:F1}")) + $" first {firstInView?.Index}";
+                if (line != lastLayout) WheelLog.Add(lastLayout = line);
+            }
             ApplyPendingShift();
             if ((panel ??= list.ItemsPanelRoot as ItemsStackPanel)?.FirstVisibleIndex is >= 0 and var first && first < entries.Count)
                 firstInView = entries[first];
@@ -364,6 +370,7 @@ internal sealed class NativeChatList : Grid
         if (grown > 0 && RequestedOffset(viewport) + shift > viewport.ScrollableHeight) { pendingShift = shift; return; }
         PerformanceTrace.Count(TraceName + ".list.keep_rows_on_screen", shift);
         LayoutFeedback.Note("chat:shift", shift, viewport.VerticalOffset);
+        WheelLog?.Add($"shift {shift:F1} (kept {grown:F1}) view {viewport.VerticalOffset:F1} of {viewport.ScrollableHeight:F1} asked {requestedOffset:F1}"); // temporary
         RequestOffset(viewport, RequestedOffset(viewport) + shift);
         // A correction still on its way moves with the rows too.
         if (position is { CorrectionPending: true } pending) pending.CorrectionTarget = requestedOffset;
@@ -386,6 +393,7 @@ internal sealed class NativeChatList : Grid
     private bool RequestOffset(ScrollViewer viewport, double offset)
     {
         var target = Math.Clamp(offset, 0, viewport.ScrollableHeight);
+        WheelLog?.Add($"ask {offset:F1} -> {target:F1} view {viewport.VerticalOffset:F1} of {viewport.ScrollableHeight:F1}"); // temporary
         requestedOffset = target; requestedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         if (viewport.ChangeView(null, target, null, true)) return true;
         requestedOffset = null;
@@ -462,6 +470,18 @@ internal sealed class NativeChatList : Grid
         ConfigurePresenter(); QueuePositionCheck();
     }
 
+    internal static List<string>? WheelLog; // temporary
+    internal static string? Followed; // temporary
+    internal string Where(string? key, ScrollViewer viewport) // temporary
+    {
+        foreach (var (host, binding) in mounted) if (binding.Entry.Row.Key == key && host.IsLoaded) { var box = Bounds(host, viewport); return $"{box.Top:F2}..{box.Bottom:F2}{(host.Child == null ? "?" : "")}"; }
+        return "none";
+    }
+    private string First(ScrollViewer viewport) // temporary: the realized rows, from the first to the last
+    {
+        var rows = mounted.Where(item => item.Key.IsLoaded).Select(item => (item.Value.Entry.Index, Box: Bounds(item.Key, viewport))).OrderBy(item => item.Index).ToArray();
+        return rows.Length == 0 ? "none" : $"{rows[0].Index}@{rows[0].Box.Top:F0}..{rows[^1].Index}@{rows[^1].Box.Bottom:F0} ({rows.Length})";
+    }
     // Whether the last commit can have moved this row: it changed the row, or something above it.
     internal bool MovedByCommit(string key)
     {
@@ -674,6 +694,11 @@ internal sealed class NativeChatList : Grid
         // A row that changed height moves the bottom; following it again is
         // not a repeat of the previous correction.
         var placed = sender is Border placedHost && placing.Remove(placedHost);
+        if (WheelLog is { } wheelLog && sender is Border loggedHost && Viewport is { } loggedView)  // temporary
+        {
+            var binding = mounted.GetValueOrDefault(loggedHost); var box = loggedHost.IsLoaded ? Bounds(loggedHost, loggedView) : default;
+            wheelLog.Add($"size {binding?.Entry.Row.Key}#{binding?.Entry.Index} {args.PreviousSize.Height:F1} -> {args.NewSize.Height:F1} top {box.Top:F1} bottom {box.Bottom:F1} estimate {binding?.Entry.Row.Estimate:F1} built {loggedHost.Child != null}{(placed ? " PLACED" : "")} followed {(loggedHost.Child as RowRoom)?.Followed:F1} view {loggedView.VerticalOffset:F1}");
+        }
         var followed = 0d;
         if (sender is Border { Child: RowRoom room }) { followed = room.Followed; room.Followed = 0; }
         if (position is { Kind: PositionKind.Latest } follow) { follow.Corrections = 0; follow.LastGeometry = null; }
@@ -893,6 +918,7 @@ internal sealed class NativeChatList : Grid
     {
         intent.Waiting = null;
         PerformanceTrace.Count(TraceName + ".position." + intent.Kind.ToString().ToLowerInvariant() + "." + step, intent.Corrections);
+        if (WheelLog != null && Viewport is { } logged) WheelLog.Add($"position {intent.Kind} {intent.Key} {step} corrections {intent.Corrections} wants {intent.Top:F1} has {Where(intent.Key, logged)} view {logged.VerticalOffset:F1} of {logged.ScrollableHeight:F1}"); // temporary
     }
 
     // CI evidence of what a check that did nothing was waiting for, once per

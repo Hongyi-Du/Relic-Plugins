@@ -518,6 +518,8 @@ public sealed partial class MainWindow
             if (insertionObserved || expectedAnchorPage < 0 || chatPages != expectedAnchorPage + 1 || !loadingOlder) return;
             insertionObserved = true;
             expectedReadingAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true);
+            NativeChatList.Followed = expectedReadingAnchor?.Key;
+            NativeChatList.WheelLog?.Add($"ANCHOR {expectedReadingAnchor?.Key} {expectedReadingAnchor?.ViewportTop:F2} view {chatScroll.VerticalOffset:F1} of {chatScroll.ScrollableHeight:F1}");
         }
         var diagnostics = new JsonObject(); var checkpoints = new JsonArray(); var inputEvents = new JsonArray();
         diagnostics["checkpoints"] = checkpoints; diagnostics["events"] = inputEvents;
@@ -728,6 +730,7 @@ public sealed partial class MainWindow
             {
                 var beforeIds = MessageIds(); var beforePages = chatPages; var beforeViews = viewEvents; var beforeWheels = wheelEvents;
                 expectedAnchorPage = beforePages; expectedReadingAnchor = null; insertionObserved = false;
+                NativeChatList.WheelLog = []; NativeChatList.Followed = null;
                 var alreadyAtTop = chatScroll.VerticalOffset <= 1;
                 if (alreadyAtTop)
                 {
@@ -763,6 +766,10 @@ public sealed partial class MainWindow
                     diagnostics["reading_anchor_comparison"] = new JsonObject { ["key"] = expectedAnchor.Key,
                         ["before_viewport_top"] = expectedAnchor.ViewportTop, ["after_viewport_top"] = actualAnchor?.ViewportTop,
                         ["page"] = chatPages };
+                    if (actualAnchor is not { } movedAnchor || Math.Abs(movedAnchor.ViewportTop - expectedAnchor.ViewportTop) > .5)
+                        record["anchor_moves"] = new JsonObject { ["page"] = chatPages, ["key"] = expectedAnchor.Key, ["before"] = expectedAnchor.ViewportTop, ["after"] = actualAnchor?.ViewportTop,
+                            ["log"] = new JsonArray((NativeChatList.WheelLog ?? []).Select(line => (JsonNode?)JsonValue.Create(line)).ToArray()) };
+                    NativeChatList.WheelLog = null;
                     if (actualAnchor is not { } restoredAnchor || Math.Abs(restoredAnchor.ViewportTop - expectedAnchor.ViewportTop) > 1)
                         throw new InvalidOperationException("History insertion moved the visible reading message: " + expectedAnchor.Key);
                     observedAnchorCases++;
