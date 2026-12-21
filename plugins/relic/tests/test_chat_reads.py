@@ -83,6 +83,8 @@ class ChatReads(unittest.TestCase):
             ids = (ids + [sent["id"] if isinstance(sent, dict) else sent])[-30:]
             if index % 5 == 0:
                 store.send("s-elsewhere", [HUMAN], "another organization's message")
+            if index % 40 == 0:
+                store.work("s-lead", "task", {"title": "task %d" % index, "owner": "ana"})
         for member in MEMBERS:
             unread = [m["id"] for m in store.unread_by_member(cls.oid).get(member, [])]
             store.mark_read(cls.oid, member, rng.sample(unread, len(unread) // 2))
@@ -114,6 +116,27 @@ class ChatReads(unittest.TestCase):
         self.assertEqual({i["type"] for i in seen}, {"message", "receipt"})
         self.assertTrue(any(i.get("read_by") for i in seen))
         self.assertTrue(any("小周" in i["to"] for i in seen))
+
+    def test_the_notices_between_the_messages_are_what_reading_every_event_gives(self):
+        org, before, found = self.store.get(self.oid), None, 0
+        while True:
+            page = views.chat(self.store, self.oid, "group", limit=25, before=before, lang="en-US")
+            shown = [i for i in page["items"] if i["type"] != "notice"]
+            since = shown[0]["at"] if before or page["more"] else ""
+            expected = []
+            for e in self.store.events(self.oid):
+                if e["kind"] in views.NOTICE_KINDS and e["at"] >= since and not (before and e["at"] > shown[-1]["at"]):
+                    text = views.notice_text(org, e, "en-US", self.store)
+                    if text:
+                        expected.append(("e%d" % e["seq"], text, e["at"]))
+            notices = [i for i in page["items"] if i["type"] == "notice"]
+            self.assertEqual(sorted((i["id"], i["text"], i["at"]) for i in notices), sorted(expected), before)
+            self.assertEqual([i["at"] for i in page["items"]], sorted(i["at"] for i in page["items"]))
+            found += len(notices)
+            if not page["more"]:
+                break
+            before = shown[0]["id"]
+        self.assertGreater(found, 8)
 
     def test_the_contact_list_is_what_reading_everything_gives(self):
         self.assertEqual(views.chat_heads(self.store, self.oid), plain_heads(self.store, self.oid, 600))
