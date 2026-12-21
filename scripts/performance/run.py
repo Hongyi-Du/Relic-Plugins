@@ -238,6 +238,9 @@ def action_plan(fixture):
     add("dialog", name="chart", orgs=len(fixture["orgs"]))  # every organization of the fixture is a card
     for width, height in ((1440, 900), (1180, 800), (1024, 700), (960, 640), (1440, 900)):
         add("resize", width=width, height=height)
+    # Another organization and at once one of its members. The first is open since the dialogs, so it comes last.
+    for org in [*fixture["orgs"][1:3], fixture["orgs"][0]]:
+        add("quick-member", org=org["id"], member=org["members"][0])
     for org in fixture["orgs"]:
         if org["group_messages"] >= 1000:
             add("scroll-history", org=org["id"], first_message_id=org["first_group_message_id"])
