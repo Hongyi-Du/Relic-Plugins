@@ -25,13 +25,20 @@
   - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
     较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
     更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
-- **New members start in the desktop app.** On Windows, a new Claude Code or Codex member opens in the Claude or Codex
-  desktop app when it is installed, so you find it there instead of in a terminal; existing seats keep their own
-  setting. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session works
-  again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
-  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，新加的 Claude Code、Codex 成员默认在桌面版里打开，不再
-    开在终端里找不到；已有席位保持原设置。给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用
-    （以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在 Codex 里打开。
+- **New members start in the desktop app.** On Windows, a new member that runs in Claude Code or Codex (**Command line
+  or desktop** in Add member, or a template's session seat) opens in the Claude or Codex desktop app when it is
+  installed, so you find it there instead of in a terminal. Members that run in the Relic App, and existing seats, stay
+  as they are. A desktop session uses the seat's model, effort, permission and environment variables for its first
+  turn; the desktop app runs the later ones with the settings in Claude or Codex (a Codex sandbox of
+  `danger-full-access` there means full access, whatever the seat says). The dialog and the guides say so. Agents are
+  told to bring members up in the desktop app too. Opening a Claude desktop seat's session works again (it failed with
+  `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，在 Claude Code、Codex 里运行的新成员（「添加成员」里的
+    「命令行或桌面版」，或模板的「会话」席位）默认在桌面版里打开，不再开在终端里找不到。「在 App 里运行」的成员和已有席位不变。
+    桌面版的会话第一轮用席位的模型、推理强度、权限和环境变量，之后的回合由桌面应用来跑，按 Claude 或 Codex 里的设置走
+    （Codex 的沙箱设成 `danger-full-access` 时，不管席位怎么选都是完全访问），对话框和指南里都写明了。给 agent 的说明也改成在
+    桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用（以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在
+    Codex 里打开。
 - **Four protocol bugs fixed.**
   - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
     notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once

@@ -83,7 +83,9 @@ also shows a desktop notification (Settings, Notifications).
 - **命令行或桌面版**: the member's sessions run in Claude Code or Codex itself, in the desktop app (the default on
   Windows: the session shows in Claude or Codex as "<organization> · <member>", next to the person's own) or on the
   command line. Choose the model, reasoning effort, folder (or a git worktree of its own), permission and environment
-  variables; Relic starts its sessions and wakes it when messages arrive.
+  variables; Relic starts its sessions and wakes it when messages arrive. A command-line member uses these settings on
+  every turn, a desktop session for its first turn: the desktop app runs the later ones with the settings in Claude or
+  Codex.
 - **已有会话**: a session already on this computer takes a seat: a Claude Code session, a Codex chat or a ChatGPT chat
   (文件 → 把已有会话放进组织… opens this directly). It joins with its own context.
 
