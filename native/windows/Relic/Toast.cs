@@ -179,8 +179,12 @@ public sealed partial class MainWindow
         public void Start()
         {
             timer.IsRepeating = false;
-            timer.Tick += (_, _) => { if (!paused && !closed) { remaining = TimeSpan.Zero; popup.IsOpen = false; } };
+            timer.Tick += Elapsed;
             Restart();
+        }
+        private void Elapsed(DispatcherQueueTimer sender, object args)
+        {
+            if (!paused && !closed) { remaining = TimeSpan.Zero; popup.IsOpen = false; }
         }
         private void Restart()
         {
@@ -211,7 +215,8 @@ public sealed partial class MainWindow
                 ["toast_id"] = Id, ["remaining_ms_before_resume"] = before, ["interval_ms"] = timer.Interval.TotalMilliseconds,
                 ["timer_is_running"] = timer.IsRunning, ["popup_is_open"] = popup.IsOpen, ["closed"] = closed };
         }
-        public void Close() { timer.Stop(); closed = true; }
+        // The timer is no XAML object, so a handler left on it would keep the closed toast in memory.
+        public void Close() { timer.Stop(); timer.Tick -= Elapsed; closed = true; }
     }
 }
 
