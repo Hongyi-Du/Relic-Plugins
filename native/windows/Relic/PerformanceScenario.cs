@@ -400,6 +400,41 @@ public sealed partial class MainWindow
         throw new TimeoutException("Settings navigation did not complete its actual text draw: " + states.ToJsonString());
     }
 
+    // How far the text moves on the screen when the wheel is turned up fast, through messages drawn for the first time.
+    // Each of them changes height once it is built, and the view is moved along. Until 2026-12-21 every such shift also
+    // took the view back to where the first one had put it, and thirty notches moved some chats less than one should.
+    private async Task TurnWheelUpFast(JsonObject record)
+    {
+        const int notches = 15;
+        var start = chatScroll.VerticalOffset; double? notch = null; var moved = 0d;
+        var row = stream.ReadVisibleAnchor(chatScroll, drawn: true);
+        // How far one notch goes depends on the height of the view. A shift of the view is not animated, a notch is.
+        void Changing(object? sender, ScrollViewerViewChangingEventArgs args)
+        {
+            if (notch == null && args.IsInertial && args.FinalView.VerticalOffset < start) notch = start - args.FinalView.VerticalOffset;
+        }
+        void Frame(object? sender, object args)
+        {
+            if (row != null && stream.ReadAnchor(chatScroll, row.Key) is { } now) moved += now.ViewportTop - row.ViewportTop;
+            row = stream.ReadVisibleAnchor(chatScroll, drawn: true);
+        }
+        chatScroll.ViewChanging += Changing; Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Frame;
+        try
+        {
+            for (var turned = 0; turned < notches; turned++)
+            {
+                SendCaptureMouse(new CaptureMouseInput { Data = 120, Flags = 0x0800 });
+                await Task.Delay(60);
+            }
+            await Task.Delay(700);
+        }
+        finally { chatScroll.ViewChanging -= Changing; Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Frame; }
+        var wanted = Math.Min(notches * (notch ?? 0), start);  // a chat may start sooner
+        record["wheel_up"] = new JsonObject { ["notches"] = notches, ["notch"] = notch, ["wanted"] = Math.Round(wanted), ["moved"] = Math.Round(moved) };
+        if (wanted <= 0 || moved < wanted * .8)
+            throw new InvalidOperationException($"{notches} fast notches of the wheel moved the chat by {moved:F0}, not by {wanted:F0}");
+    }
+
     private async Task ExerciseHistoryScroll(JsonNode step, JsonObject record)
     {
         if (!PerformanceEnabled) throw new InvalidOperationException("History interaction is CI-only");
@@ -625,6 +660,7 @@ public sealed partial class MainWindow
             await Until(() => wheelEvents > 0 && !keepLatest, "Real upward scroll did not leave follow-latest mode");
             Checkpoint("wheel_processed");
             await PerformanceYield();
+            if (!record.Text("id").StartsWith("monkey-", StringComparison.Ordinal)) await TurnWheelUpFast(record);
             while (chatMore)
             {
                 var beforeIds = MessageIds(); var beforePages = chatPages; var beforeViews = viewEvents; var beforeWheels = wheelEvents;
