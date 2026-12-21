@@ -868,12 +868,19 @@ public sealed partial class MainWindow
                 var button = targetIndex == 0 ? (Button)navigationButtons.Children[1]
                     : targetIndex < 4 ? (Button)((AppBarElementContainer)toolbar.PrimaryCommands[targetIndex + 2]).Content
                     : nativeMenus[targetIndex - 4].Anchor;
-                var clicks = 0;
-                RoutedEventHandler clicked = (_, _) => clicks++;
+                var clicks = 0; var sinceClick = Stopwatch.StartNew();
+                RoutedEventHandler clicked = (_, _) => { if (clicks++ == 0) record["click_handled_ms"] = Math.Round(sinceClick.Elapsed.TotalMilliseconds, 1); };
                 capturePointerReceipts.Clear(); button.Click += clicked;
                 try
                 {
                     await CaptureClick(button); await PerformanceYield();
+                    // The press and the release can both wait behind a layout,
+                    // and after it the thread's own queue goes first: two clicks
+                    // were called lost 5 and 11 ms after an 80 ms layout they
+                    // had arrived during (runs 49315904944 and 50703938027).
+                    // Allow the second a chat's click has. One that never
+                    // comes still fails.
+                    while (clicks == 0 && sinceClick.ElapsedMilliseconds < 1000) await PerformanceYield();
                     while (Volatile.Read(ref performanceCommands) > 0) await Task.Delay(20);
                     if (clicks == 0)
                     {
