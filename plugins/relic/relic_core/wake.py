@@ -412,12 +412,17 @@ def _tell_waits(store, db, org_id, member, mine, error):
 
 
 def tell_waits(store, org_id, member, error):
-    """_tell_waits for a turn that is still running (claude_desktop.tell_waiting)."""
+    """_tell_waits for a turn Relic started that is still running, called by the runner that follows it
+    (claude_desktop.tell_waiting, desktop.run_turn). Whether the person has been told; never raises: telling is a
+    courtesy, and the turn is followed to its end either way."""
     if not desktop.WAITS.search(str(error)):
         return False
-    with store.change(org_id) as (org, db):
-        mine = org.setdefault("wake", {}).setdefault("members", {}).setdefault(member, {})
-        return _tell_waits(store, db, org_id, member, mine, error)
+    try:
+        with store.change(org_id) as (org, db):
+            mine = org.setdefault("wake", {}).setdefault("members", {}).setdefault(member, {})
+            return _tell_waits(store, db, org_id, member, mine, error)
+    except Exception:
+        return False
 
 
 def _settle(store, org_id, member, claimed_at, error=None, busy=False):
