@@ -816,7 +816,7 @@ internal sealed class VirtualRows : Grid
     {
         private readonly Stack<Border> empty = new();
         private static readonly Queue<(RowFactory Owner, Border Host, Row Row)> pending = new();
-        private static Microsoft.UI.Dispatching.DispatcherQueueTimer? pumpTimer;
+        private static bool roundQueued;
         internal static int PendingBuilds;
         internal int Realized { get; private set; }
         internal string TrackKind = "VirtualRow.rows";
@@ -836,21 +836,25 @@ internal sealed class VirtualRows : Grid
             host.Tag = row; Realized++;
             host.MinHeight = Heights != null && StableKey(row.Key) is { } stable && Heights.TryGetValue(stable, out var built) ? built : row.Estimate;
             pending.Enqueue((this, host, row)); Interlocked.Increment(ref PendingBuilds);
-            if (pumpTimer == null)
-            {
-                pumpTimer = host.DispatcherQueue.CreateTimer();
-                pumpTimer.Interval = TimeSpan.FromMilliseconds(16); pumpTimer.IsRepeating = true;
-                pumpTimer.Tick += (_, _) => Pump();
-            }
-            if (!pumpTimer.IsRunning) pumpTimer.Start();
+            QueueRound(host.DispatcherQueue);
             return host;
+        }
+        // Rounds follow each other in the UI thread's queue instead of on a 16 ms timer: see NativeChatList.QueueRound.
+        private static void QueueRound(Microsoft.UI.Dispatching.DispatcherQueue dispatcher)
+        {
+            if (roundQueued || pending.Count == 0) return;
+            roundQueued = dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+            {
+                roundQueued = false;
+                try { Pump(); }
+                finally { QueueRound(dispatcher); }
+            });
         }
         private static void Pump()
         {
             // Keep construction outside MeasureOverride with a small measured
-            // budget. One row per 16 ms unnecessarily delays dozens of cheap
-            // sidebar/inspector rows for more than a second on organization
-            // changes. A cold/expensive row still gets the turn to itself.
+            // budget, so input waits for one round at most. A cold/expensive
+            // row still gets the turn to itself.
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var built = 0;
             while (pending.TryDequeue(out var work))
@@ -858,18 +862,15 @@ internal sealed class VirtualRows : Grid
                 try
                 {
                     if (!ReferenceEquals(work.Host.Tag, work.Row)) continue;
-                    // The UI-owned timer guarantees native control creation
-                    // stays on the dispatcher even when realization originated
-                    // in a native callback without a managed sync context.
+                    // The dispatcher's queue keeps native control creation on
+                    // the UI thread even when realization originated in a
+                    // native callback without a managed sync context.
                     work.Owner.BuildNow(work.Host);
                     built++;
                 }
                 finally { Interlocked.Decrement(ref PendingBuilds); PresentationPreparation.NotifyCompletion(); }
-                // Sidebar and inspector rows are cheap: four per 16 ms tick kept an
-                // organization switch waiting several frames for its own rows.
                 if (built >= 32 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 12) break;
             }
-            if (pending.Count == 0) pumpTimer!.Stop();
         }
         private void RememberHeight(object sender, SizeChangedEventArgs args)
         {

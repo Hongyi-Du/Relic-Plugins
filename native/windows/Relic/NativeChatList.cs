@@ -69,7 +69,7 @@ internal sealed class NativeChatList : Grid
     private readonly HashSet<Border> placing = [];
     private readonly Dictionary<string, string> identities = [];
     private readonly Queue<BuildWork> builds = [];
-    private readonly DispatcherTimer pump = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private bool roundQueued;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private Position? position;
     private int revision, committed = -1, completionQueued;
@@ -185,7 +185,6 @@ internal sealed class NativeChatList : Grid
         list.Loaded += (_, _) => BindViewport();
         list.LayoutUpdated += (_, _) => { ApplyPendingShift(); if (position != null) QueuePositionCheck(); };
         base.Children.Add(list);
-        pump.Tick += (_, _) => BuildNext();
         Loaded += (_, _) =>
         {
             if (!listening) { PresentationPreparation.Completed += PreparationCompleted; listening = true; }
@@ -195,7 +194,6 @@ internal sealed class NativeChatList : Grid
         {
             StopFollowingLast();
             if (listening) { PresentationPreparation.Completed -= PreparationCompleted; listening = false; }
-            pump.Stop();
             while (builds.TryDequeue(out _)) Interlocked.Decrement(ref pendingBuilds);
             foreach (var host in mounted.Keys.ToArray()) Release(host);
         };
@@ -382,7 +380,24 @@ internal sealed class NativeChatList : Grid
         host.Child = null; host.Tag = entry.Row; host.MinHeight = entry.Row.Estimate;
         host.Margin = new Thickness(0, 0, 0, spacing);
         builds.Enqueue(new(host, entry, entry.Version)); Interlocked.Increment(ref pendingBuilds);
-        if (!pump.IsEnabled) pump.Start();
+        QueueRound();
+    }
+
+    // Rows are built in rounds, each a message of its own in the UI thread's
+    // queue, so input is handled between two of them. They used to run on a
+    // DispatcherTimer. XAML raises its ticks with its frames, so each round
+    // waited for the next frame, and so did the rows that only the round before
+    // it had made room for: a screen of fourteen one-line messages took four
+    // rounds, 150 ms of its 839 ms waiting (run 50706970331, 30-50 ms a frame).
+    private void QueueRound()
+    {
+        if (roundQueued || builds.Count == 0) return;
+        roundQueued = dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+        {
+            roundQueued = false;
+            try { BuildNext(); }
+            finally { QueueRound(); }
+        });
     }
 
     private void Release(Border host)
@@ -408,13 +423,10 @@ internal sealed class NativeChatList : Grid
                 built++;
             }
             finally { Interlocked.Decrement(ref pendingBuilds); PresentationPreparation.NotifyCompletion(); }
-            // Bound both elapsed construction and count. Cheap event rows do
-            // not each need an entire frame; rich rows retain an input yield.
-            // A 12 ms budget still leaves each frame far below the 250 ms limit,
-            // and the visible tail of a chat is built in one or two frames.
+            // Bound both elapsed construction and count: input waits for a
+            // round at most, far below the 250 ms limit.
             if (built >= 8 || System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 12) break;
         }
-        if (builds.Count == 0) pump.Stop();
         QueuePositionCheck();
     }
 
