@@ -337,30 +337,49 @@ class App:
 
     def add_seat(self, org_id, a):
         """A member whose session runs in Claude Code or Codex itself, on the command line or in the desktop app: model,
-        effort, folder or its own git worktree, permission and environment variables. With edit, the member's
-        configuration changes; with start, its first session starts now (the introduction turn)."""
+        effort, folder or its own git worktree, permission and environment variables. The last two are for the command
+        line: the desktop app runs a member with its own settings (2026-12-20: Codex seats set to workspace-write ran
+        with full access in the Codex app). So a new member that names one of them runs on the command line unless the
+        call says where, and the answer's note says so (it does not open in Claude or Codex); naming one for a desktop
+        member is refused. With edit, the member's configuration changes and what the call leaves out stays; with
+        start, its first session starts now (the introduction turn)."""
         name = (a.get("name") or "").strip()
         if not name:
             raise OrgError(i18n.t("api.need_name", self.lang()))
-        config = {k: str(a.get(k) or "").strip() for k in ("model", "effort", "folder", "environment", "permission")}
-        harness = a.get("harness") or "claude-code"
-        surface = a.get("surface")
-        if not surface:  # an edit keeps the seat's own; a new member goes to the desktop app where Relic can start it there
-            own = ((self.store.get(org_id)["members"].get(name) or {}).get("config") or {}) if a.get("edit") else {}
-            surface = (own["surface"] if own.get("harness") == harness and own.get("surface") in ("cli", "gui")
-                       else platform_support.new_member_surface(harness))
-        config.update(harness=harness, surface=surface, env=runner.parse_env(a.get("env") or ""))
-        if config["harness"] not in ("claude-code", "codex") or config["surface"] not in ("cli", "gui"):
+        seat = self.store.get(org_id)["members"].get(name) if a.get("edit") else None
+        if a.get("edit") and seat is None:
+            raise OrgError("Unknown member " + name)
+        own = (seat or {}).get("config") or {}
+        harness = a.get("harness") or own.get("harness") or "claude-code"
+        if own.get("surface") not in ("cli", "gui"):
+            own = {}
+        elif own.get("harness") != harness:  # the other client has its own models, efforts and permissions
+            own = {k: own[k] for k in ("folder", "environment", "env") if k in own}
+        limits = any(str(a.get(k) or "").strip() for k in ("permission", "env"))
+        app, answer = "Codex" if harness == "codex" else "Claude", {"member": name}
+        surface = a.get("surface") or own.get("surface")
+        if not surface:
+            surface = platform_support.new_member_surface(harness)
+            if limits and surface == "gui":
+                surface = "cli"
+                answer["note"] = i18n.t("api.on_command_line", self.lang(), member=name, app=app)
+        if harness not in ("claude-code", "codex") or surface not in ("cli", "gui"):
             raise OrgError(i18n.t("api.host_harness", self.lang()))
+        if surface == "gui":
+            if limits:
+                raise OrgError(i18n.t("api.desktop_settings", self.lang(), app=app))
+            a = {k: v for k, v in a.items() if k not in ("permission", "env")}  # an empty one clears nothing
+        fields = ("model", "effort", "folder", "environment", "permission")
+        config = {**dict.fromkeys(fields, ""), "env": {}, **own, "harness": harness, "surface": surface}
+        config.update({k: str(a[k] or "").strip() for k in fields if k in a})
+        if "env" in a:
+            config["env"] = runner.parse_env(a["env"] or "")
         config["folder"] = config["folder"] or str(Path.home())
         config["environment"] = config["environment"] if config["environment"] in ("local", "worktree") else "local"
         config["permission"] = runner.checked_permission(config)
         runner.checked_model(config)
         role = (a.get("role") or "").strip()
-        if a.get("edit"):
-            seat = self.store.get(org_id)["members"].get(name)
-            if seat is None:
-                raise OrgError("Unknown member " + name)
+        if seat is not None:
             self.store.set_config(org_id, name, config)
             if role and role != seat.get("role", ""):
                 self.store.add_seat(org_id, name, role)
@@ -370,7 +389,7 @@ class App:
                 org = self.store.get(org_id)
                 runner.start_turn(org_id, name, runner.introduction(org, name), new_session=True, open_after=True)
         self.bus.publish({"type": "org", "org": org_id})
-        return {"member": name, "config": config}
+        return dict(answer, config=config)
 
     @staticmethod
     def sessions():

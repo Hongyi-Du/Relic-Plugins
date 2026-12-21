@@ -91,9 +91,14 @@ struct MemberCard: View {
         }
         row("common.model") {
             VStack(alignment: .leading, spacing: 0) {
-                FlowLayout(spacing: 4, centerRows: true) {
-                    value([card["model"].text.isEmpty ? m.t("common.default_model") : card["model"].text, card["effort"].text].filter { !$0.isEmpty }.joined(separator: " · "))
-                    if card["model_editable"].flag { TextButton(m.t(editingModel ? "common.collapse" : "common.change"), size: 12) { editingModel.toggle() }.buttonStyle(ReferenceButtonStyle(small: true, ghost: true)) }
+                // A desktop member runs with the app's model, not the seat's: until a turn says which, only the note shows.
+                let model = card["model"].text.isEmpty && card["surface"].text != "desktop" ? m.t("common.default_model") : card["model"].text
+                let known = [model, card["effort"].text].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !known.isEmpty {
+                    FlowLayout(spacing: 4, centerRows: true) {
+                        value(known)
+                        if card["model_editable"].flag { TextButton(m.t(editingModel ? "common.collapse" : "common.change"), size: 12) { editingModel.toggle() }.buttonStyle(ReferenceButtonStyle(small: true, ghost: true)) }
+                    }
                 }
                 if editingModel && card["model_editable"].flag { modelEditor.padding(.top, 6) }
                 else if !card["model_editable"].flag && !card["model_note"].text.isEmpty { ReferenceLabel(card["model_note"].text, size: 11.5, color: RelicStyle.muted, lineHeight: 18.4, lines: 0).padding(.top, 2) }

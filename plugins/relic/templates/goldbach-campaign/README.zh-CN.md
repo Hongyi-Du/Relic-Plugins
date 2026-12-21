@@ -102,7 +102,7 @@ python -X utf8 scripts/relic_template.py research --org <id> help
 
    每一项怎么填写在表里的 `_说明` 中：题目、原命题、Lean 目标（`.lean` 文件的全文，证明留空）、工作区、每个角色用哪个客户端和模型、预算（第一次填 `{}`）。然后同样预览、导入、信任。用 Mathlib 时填 `lean_project`（带 lakefile 的 Lean 工程），用 `lean` 核验器；只用核心库就用 `lean-core`。
 
-2. 开工。「会话」席位（项目负责人、Lean 验证、研究记录）用 `python -X utf8 scripts/relic_template.py start --org <id>` 开会话，每个席位先跑一轮开场，看一眼组织，然后等任务。Windows 上这些会话开在 Claude 或 Codex 桌面应用里，标题是「组织名 · 成员名」，和你自己的会话列在一起；macOS 上开在命令行。桌面版里的会话第一轮用表里填的模型和强度，之后的回合由桌面应用来跑，按 Claude 或 Codex 里的设置走；要一直用那个模型，就在桌面应用里给这个会话选同一个。不要自己在终端里起成员会话（`claude -p`、`codex exec`、带 `RELIC_ORG` 的终端）：人在 Claude、Codex 应用里找不到它们。在 Relic App 里点成员卡片上的「新会话」也一样。「一次性调用」席位（正向推导、反例搜索、独立审查）有两种开法：负责人在会话里运行 `research op=run member=prover`，或者在工作台里点「运行一次」。命令行里是 `research --org <id> run member=prover once=true`。从这一步起会调用模型、用你的额度。
+2. 开工。「会话」席位（项目负责人、Lean 验证、研究记录）用 `python -X utf8 scripts/relic_template.py start --org <id>` 开会话，每个席位先跑一轮开场，看一眼组织，然后等任务。Windows 上这些会话开在 Claude 或 Codex 桌面应用里，标题是「组织名 · 成员名」，和你自己的会话列在一起；macOS 上开在命令行。Codex 会话一直用表里填的模型和强度；Claude 桌面版的会话只有第一轮用，之后用 Claude 里选的模型，要一直用那个模型，就在 Claude 里给这个会话选同一个。不要自己在终端里起成员会话（`claude -p`、`codex exec`、带 `RELIC_ORG` 的终端）：人在 Claude、Codex 应用里找不到它们。在 Relic App 里点成员卡片上的「新会话」也一样。「一次性调用」席位（正向推导、反例搜索、独立审查）有两种开法：负责人在会话里运行 `research op=run member=prover`，或者在工作台里点「运行一次」。命令行里是 `research --org <id> run member=prover once=true`。从这一步起会调用模型、用你的额度。
 
 ## 角色
 

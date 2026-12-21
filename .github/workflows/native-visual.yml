@@ -22,7 +22,7 @@ on:
       diagnostic_scene:
         description: Manual single-scene debug only; leaves the normal smoke/full matrix unchanged
         type: choice
-        options: [all, settings-profile, settings-appearance, settings-about]
+        options: [all, settings-profile, settings-appearance, settings-about, member-host, member-edit, member-edit-claude-desktop, member-edit-codex-desktop]
         default: all
       paint_archive_run_id:
         description: In paint mode only, decode an existing browser SKP artifact without starting any app or browser
