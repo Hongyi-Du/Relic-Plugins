@@ -31,10 +31,11 @@ on:
         description: Turn on WinUI layout cycle tracing and keep the app's debug output and private memory in a crash dump
         type: boolean
         default: false
-      hard_faults:
-        description: Record every page the app reads from disk (which file, which thread, how long it waited); the measurement and its limits stay the same
-        type: boolean
-        default: false
+      trace:
+        description: Record what the Windows app waits for on disk (faults) and also what its UI thread runs (cpu); the measurement and its limits stay the same
+        type: choice
+        options: [none, faults, cpu]
+        default: none
   push:
     branches: [native-apps, native-macos]
     paths:
@@ -111,11 +112,12 @@ jobs:
         run: |
           # run.py creates performance/windows itself; keep the output aside until it ends.
           Start-Process python -WindowStyle Hidden -ArgumentList @('-X', 'utf8', 'scripts/performance/debug_output.py', '--output', "$env:RUNNER_TEMP/debug-output.txt", '--stop', "$env:RUNNER_TEMP/debug-output.stop")
-      - name: Record the app's hard page faults
-        if: ${{ inputs.hard_faults == true }}
+      - name: Record what the app waits for and runs
+        if: ${{ inputs.trace == 'faults' || inputs.trace == 'cpu' }}
         run: |
-          dotnet build scripts/performance/hard_faults/HardFaults.csproj -c Release -o native-build/hard-faults
-          native-build/hard-faults/HardFaults.exe start "$env:RUNNER_TEMP\hard-faults.etl"
+          dotnet build scripts/performance/trace/RelicTrace.csproj -c Release -o native-build/trace
+          $cpu = @(); if ('${{ inputs.trace }}' -eq 'cpu') { $cpu += '--cpu' }
+          native-build/trace/RelicTrace.exe start "$env:RUNNER_TEMP\relic.etl" @cpu
       - name: Measure exhaustive and seeded interaction against synthetic large data
         env:
           RELIC_LAYOUT_CYCLE_TRACING: ${{ inputs.layout_trace && '1' || '' }}
@@ -129,12 +131,12 @@ jobs:
           $phaseArgs = @()
           if ($env:RELIC_PERF_PHASE -ne 'all') { $phaseArgs += @('--phase', $env:RELIC_PERF_PHASE) }
           python -X utf8 scripts/performance/run.py --client windows --exe native-build/performance-windows/Relic.exe --output performance/windows --profile ${{ matrix.profile }} --mode ${{ inputs.mode || 'candidate' }} @diagnosticArgs @phaseArgs
-      - name: Say which files the UI thread waited for
-        if: ${{ always() && inputs.hard_faults == true }}
+      - name: Say what the UI thread waited for and ran
+        if: ${{ always() && (inputs.trace == 'faults' || inputs.trace == 'cpu') }}
         run: |
-          native-build/hard-faults/HardFaults.exe stop "$env:RUNNER_TEMP\hard-faults.etl" "$env:RUNNER_TEMP\hard-faults.json"
-          python -X utf8 scripts/performance/hard_faults.py --faults "$env:RUNNER_TEMP\hard-faults.json" --output performance/windows
-          Copy-Item "$env:RUNNER_TEMP\hard-faults.json" performance/windows/
+          native-build/trace/RelicTrace.exe stop "$env:RUNNER_TEMP\relic.etl" "$env:RUNNER_TEMP\relic-trace.json"
+          python -X utf8 scripts/performance/trace_report.py --trace "$env:RUNNER_TEMP\relic-trace.json" --output performance/windows
+          Compress-Archive "$env:RUNNER_TEMP\relic-trace.json" performance/windows/relic-trace.zip
       - name: Stop keeping the app's debug output
         if: ${{ always() && inputs.layout_trace == true }}
         run: |

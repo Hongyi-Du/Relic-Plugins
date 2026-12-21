@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- CI only: records which files a process waited for when it read a page from disk (see hard_faults.py). -->
+  <!-- CI only: records what the App waits for on disk and what its UI thread runs (see trace_report.py). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
