@@ -37,13 +37,15 @@ def tool(name, description, props, required=()):
 
 
 RULE = {"type": "object", "description": (
-    "effect: deny | require_review | require_before | check. tools: tool-name globs such as Bash, Edit, Write. "
+    "effect: deny | require_review | require_before | check. tools: tool-name globs such as Bash, Edit, Write "
+    "(never Relic's own tools: Relic does not gate them, so such a rule is refused). "
     "Optional: input_contains [substrings of the tool input], path_glob (file path pattern), members/roles it applies to, "
     "except_members/except_roles (e.g. the owner), before {tools, input_contains} for require_before, reason. "
     "check runs a judgment program of yours on the calls the rule covers, for what the other effects cannot express: "
     "tools must name the tools it judges (not every tool); code: Python, standard library only, defining check(call) "
     "that returns {decision: allow|deny|review, reason} (review: another member approves the exact action; deny and "
-    "review need a reason, which the member reads). call: tool and input (Bash for shell commands, Edit for patches), "
+    "review need a reason, which the member reads). call: tool and input (Bash for shell commands, PowerShell too; "
+    "Edit for patches), "
     "member, role, harness, org_id, org_name, protocol_id, protocol_title, recent (the member's latest 20 tool calls "
     "here, newest first: tool, kind edit|run|other, summary, failed, at, ts), last_edit_at/last_edit_ts (its latest "
     "edit, or null), now/now_ts (times are ISO UTC text and seconds; use now_ts, not the clock, so examples hold). "
@@ -177,7 +179,8 @@ TOOLS = [
          "calls by the hook. A strong protocol with a check rule (a judgment program of yours) also needs "
          "summary_for_person; it takes effect by the organization's vote alone and is then copied to the person, who "
          "can retire it at once. Revise with supersedes, retire with retire_target. A proposal becomes active when the "
-         "organization's approval threshold is reached. A protocol binds its own organization only, unless inherit is "
+         "organization's approval threshold is reached; one version of a protocol is in effect, so once one revision "
+         "or retirement of it passes, the other proposals naming it close. A protocol binds its own organization only, unless inherit is "
          "true: then the organizations below inherit it, like a class, and each can override one (supersedes="
          "<org id>/<P#>) or stop it for itself and those below (retire_target=<org id>/<P#>) by its own vote; one "
          "issued from above stays as issued. Say in trigger when it applies (e.g. when reporting to the person). "
@@ -185,7 +188,8 @@ TOOLS = [
          "examples and say what you checked. "
          "op=use {protocol_id, outcome: followed|deviated|inapplicable, note} reports actual use. op=list; with "
          "protocol_id (P3, or <org id>/P3 from above), that protocol in full: its rules' code and examples, its note "
-         "for the person, votes."),
+         "for the person, votes. Where the person has locked the protocols, propose and vote are refused (use and list "
+         "still work)."),
          {"op": {"enum": ["propose", "vote", "use", "list"]}, "title": S, "rationale": S,
           "strength": {"enum": ["weak", "strong"]}, "guidance": S, "trigger": S, "scope": S, "evidence": SL,
           "episode_id": S, "rules": {"type": "array", "items": RULE},

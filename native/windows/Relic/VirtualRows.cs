@@ -817,6 +817,7 @@ internal sealed class VirtualRows : Grid
         private readonly Stack<Border> empty = new();
         private static readonly Queue<(RowFactory Owner, Border Host, Row Row)> pending = new();
         private static Microsoft.UI.Dispatching.DispatcherQueueTimer? pumpTimer;
+        private static bool roundQueued;
         internal static int PendingBuilds;
         internal int Realized { get; private set; }
         internal string TrackKind = "VirtualRow.rows";
@@ -836,14 +837,29 @@ internal sealed class VirtualRows : Grid
             host.Tag = row; Realized++;
             host.MinHeight = Heights != null && StableKey(row.Key) is { } stable && Heights.TryGetValue(stable, out var built) ? built : row.Estimate;
             pending.Enqueue((this, host, row)); Interlocked.Increment(ref PendingBuilds);
+            QueueRound(host.DispatcherQueue);
+            return host;
+        }
+        // A round on every tick, and the next one at once while the UI thread
+        // has nothing else to do: see NativeChatList.QueueRound.
+        private static void QueueRound(Microsoft.UI.Dispatching.DispatcherQueue dispatcher)
+        {
+            if (pending.Count == 0) return;
             if (pumpTimer == null)
             {
-                pumpTimer = host.DispatcherQueue.CreateTimer();
+                pumpTimer = dispatcher.CreateTimer();
                 pumpTimer.Interval = TimeSpan.FromMilliseconds(16); pumpTimer.IsRepeating = true;
                 pumpTimer.Tick += (_, _) => Pump();
             }
             if (!pumpTimer.IsRunning) pumpTimer.Start();
-            return host;
+            if (roundQueued) return;
+            roundQueued = dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                roundQueued = false;
+                if (pending.Count == 0) return;
+                try { Pump(); }
+                finally { QueueRound(dispatcher); }
+            });
         }
         private static void Pump()
         {
@@ -858,7 +874,7 @@ internal sealed class VirtualRows : Grid
                 try
                 {
                     if (!ReferenceEquals(work.Host.Tag, work.Row)) continue;
-                    // The UI-owned timer guarantees native control creation
+                    // The UI-owned timer and queue guarantee native control creation
                     // stays on the dispatcher even when realization originated
                     // in a native callback without a managed sync context.
                     work.Owner.BuildNow(work.Host);

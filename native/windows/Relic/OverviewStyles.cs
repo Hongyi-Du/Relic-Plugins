@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     // scale as renderOrgPane. These are native controls and real live data.
     private TextBlock OverviewText(string text, double size = 12.5, bool muted = false, ushort weight = 400, double lineHeight = 0)
         => new() { Text = text, FontFamily = uiFontFamily, FontSize = size,
-            FontWeight = new Windows.UI.Text.FontWeight { Weight = weight }, Foreground = muted ? Muted : Ink,
+            FontWeight = WeightOf(text, weight), Foreground = muted ? Muted : Ink,
             TextWrapping = TextWrapping.Wrap, LineHeight = lineHeight > 0 ? lineHeight : size * 1.6,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight, IsTextSelectionEnabled = true };
 

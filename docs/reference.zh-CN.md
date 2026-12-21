@@ -32,7 +32,11 @@ Claude Code 中工具显示为 `mcp__plugin_relic_org__*`；Codex 中显示为 `
 例如 `inbox {"message_id": 3784, "org": "org_example"}` 只在消息发给本会话在该组织的席位时返回全文，
 已读消息也可重读；不传 `org` 时查询所有席位。消息不存在或不是发给自己的，返回错误。
 空收件箱不等于没有任务：请查 `status`。Hook 输出最多 9500 字符，只有完整送达的消息才标记已读，
-预览和省略的消息保持未读，可用 `inbox` 取回。显式 `org` 指定自己已有的席位时，优先以该席位行动及回复，
+预览和省略的消息保持未读，可用 `inbox` 取回。未读消息先占位置（最多 4500 字符），组织上下文排进剩下的篇幅，
+不会从末尾截断：先去掉 `status` 里也能看到的内容（文档清单、别人的任务、私人笔记），再把协议缩短，最后只留标题，
+附 `protocol op=list protocol_id=<P#>` 看全文，强协议优先保留。Relic 自己的 hook 在检查强协议管的调用时出错，
+这次调用先被拦下并说明错误，10 分钟内再做一次同样的调用才放行；`Reply` 规则管的回复会被打回一次。每次出错都记事件
+（`protocol.hook_failed`），群聊一天提示一次，并写进 `<RELIC_HOME>/logs/hook-errors.log`。显式 `org` 指定自己已有的席位时，优先以该席位行动及回复，
 即使该组织位于主组织上方也是如此。
 回复跨组织参与者时，回复保留在收到消息的席位线程内，同时向对方组织送达副本；省略 `to` 也会包含这些参与者。
 
@@ -61,7 +65,7 @@ Hook 自身限制输出为 9500 字符，Codex 的 `additionalContextLimit: 0` �
 {"effect":"deny","tools":["Edit","Write"],"path_glob":"src/api/*","except_roles":["api-owner"],"reason":"修改 API 前先与负责人协调。"}
 ```
 
-此规则只是可选示例，不会被预装。Relic 将支持的 Codex shell 调用映射为 `Bash`，补丁映射为 `Edit`，并检查补丁涉及的各个路径。Relic App 运行的、没有 Relic hooks 的会话里，ACP 工具调用按同样的词汇映射（shell 命令为 `Bash`；编辑、删除、移动为 `Edit`；读取为 `Read`；搜索为 `Grep`；抓取网页为 `WebFetch`），在会话请求权限时检查；会话不请求权限就做的动作拦不住。实际 hook 覆盖取决于宿主。
+此规则只是可选示例，不会被预装。Relic 将支持的 Codex shell 调用和 Claude Code 的 `PowerShell` 工具映射为 `Bash`，补丁映射为 `Edit`（规则里也可以直接写这些名字），并检查补丁涉及的各个路径。Relic App 运行的、没有 Relic hooks 的会话里，ACP 工具调用按同样的词汇映射（shell 命令为 `Bash`；编辑、删除、移动为 `Edit`；读取为 `Read`；搜索为 `Grep`；抓取网页为 `WebFetch`），在会话请求权限时检查；会话不请求权限就做的动作拦不住。实际 hook 覆盖取决于宿主。
 
 ## 环境变量
 

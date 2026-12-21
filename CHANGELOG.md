@@ -2,12 +2,219 @@
 
 ## Unreleased
 
+- **Alpha protocol trials keep approvals within a task.** Frozen books reject changes through member and App controls.
+  Checks record violations at any blocking probability, and a retry keeps the same draw until a successful edit.
+  Fail-closed hooks refuse and log failed tool checks when configured.
+
+- **Chats open faster.** The App builds the rows of a list in rounds, and every round waited for the next frame to be
+  drawn. The rounds in between now run whenever the window has nothing else to do; clicks and keys still go first. In the
+  same test on the same slow machines a chat opens in 11% less time, and the largest group chat, with 5,485 messages, in
+  0.6 s instead of 0.7 s.
+  - **打开聊天更快。** App 分几轮画列表里的行，以前每一轮都要等下一帧画完。现在窗口一有空就接着画下一轮，点击和键盘仍然优先。同样的
+    测试、同样的慢机器上，打开一个聊天少用 11% 的时间；最大的群聊有 5485 条消息，从 0.7 秒降到 0.6 秒。
+- **Reading back in a long chat no longer makes the window pause.** For every page of older messages, and for every
+  refresh meanwhile, the App copied all messages it had already loaded and read them again. On the way back to the start
+  of a chat with 5,935 messages that took 1.2 GB of temporary memory, and clearing it away stopped the window, on a slow
+  machine for up to 0.4 s. The App now keeps the messages it has, and the whole way takes 0.1 GB.
+  - **在长群聊里往上翻，窗口不再一顿一顿。** 以前每翻出一页旧消息，或者翻的过程中每刷新一次，App 都把已经加载的消息全部复制一遍、
+    重新读一遍。5935 条的群聊翻到最开头，要用掉 1.2 GB 临时内存；清理这些内存时窗口会停住，慢机器上最长 0.4 秒。现在已加载的消息
+    原样留着用，翻到头一共只用 0.1 GB。
+- **The message you are reading stays put when older ones load above it.** The App noted its place when it asked for the
+  older messages, while the rows above still had an estimated height, and put it back there after they had been drawn. In
+  4 of 220 pages that moved the text, once by 12 pixels and once out of view. It now notes the place right before the
+  older messages go in; in 237 pages nothing moved.
+  - **往上翻出更早的消息时，正在读的那条不再跳动。** 以前 App 在请求旧消息时就记下它的位置，那时上面的行还是估出来的高度；等行画好
+    了，又按旧位置放回去。220 页里有 4 页动了，一次偏 12 像素，一次整条跑出视野。现在改成旧消息插进来的前一刻才记，237 页一次没动。
+- **A message that arrives while you scroll no longer takes the scroll back.** With every redraw of a chat the App put the
+  message being read back in its place, also when nothing had moved it. A scroll that had just begun was undone that way: a
+  jump to the top of a chat could end where it had started. The App now does so only when that message, or something above
+  it, has changed.
+  - **翻聊天时恰好来了新消息，不再被拉回去。** 以前每次重画聊天，App 都把正在读的那条放回原位，哪怕它根本没动过。刚开始的滚动
+    就这样被撤销：往聊天开头跳，可能又回到原来的地方。现在只有这一条或它上面的内容变了，才会放回去。
+- **The right panel always shows the organization that is open.** Someone who opened an organization and at once clicked
+  one of its members kept the panel of the organization before, or an empty one, until something in the new organization
+  changed. The panel is drawn after the chat, and the second click dropped that drawing for good. It is now drawn once the
+  member's chat is there. A new name, count or preview that arrived in the moment of a click is no longer missed either.
+  - **右侧面板总是显示当前打开的组织。** 以前打开一个组织后马上点它的成员，右边会一直停在上一个组织，或者一直空着，等新组织里有变化
+    才更新。原因是面板要等聊天画完才画，第二下点击把这次绘制丢掉了。现在等成员的聊天出来后会补画。恰好在点击那一刻到达的新名字、
+    计数和消息预览，也不再漏掉。
+- **The monitor opens without a pause.** Its rows, boxes and charts were built in rounds, but all rounds met in one
+  frame, which took 0.29 s on a slow machine. It now fills a few rows in each frame and keeps its height meanwhile. The
+  research panel does the same. The organization chart draws its cards once when it opens, not again for every size it is
+  told.
+  - **打开「运行监控」不再卡一下。** 列表、下拉框和图表以前虽然分几轮建，却都挤在同一帧里排版，慢机器上这一帧要 0.29 秒。现在每一帧
+    只填几行，填的时候窗口高度不变。科研面板也改成这样。组织架构图打开时只画一次卡片，不再每收到一次尺寸就重画一遍。
+- **What you close leaves the memory.** The App kept every settings screen, every overview, every form that was saved and
+  the first research panel, with every row in it, until it was closed itself. The more of them had been open, the longer
+  each cleaning of its memory took.
+  - **关掉的界面就释放内存。** 以前每次打开的设置和总览、每张保存过的表单，还有第一次打开的科研面板（连同里面每一行），关掉后
+    仍留在内存里，直到退出 App。开过的越多，每次清理内存越久。
+- **The first clicks after a restart of the computer no longer wait for the disk.** Windows loads the code for the mouse
+  wheel, for menus and for typing when each is first used, and .NET reads the time zones when it first shows a date. The
+  window stood still meanwhile: on a slow disk up to 1.4 s in the first turn of the wheel, and once 2.3 s in the first
+  menu. The App now has all of it read in the background while it starts.
+  - **电脑重启后头几下操作不再等硬盘。** 滚轮、菜单和输入要用的代码，Windows 都是第一次用到时才去读；时区数据是第一次显示日期时才
+    读。读的时候窗口停着不动：在慢硬盘上，第一次滚动滚轮最长停 1.4 秒，有一次第一次打开菜单停了 2.3 秒。现在 App 启动时就在后台把
+    这些都读好。
+- **Chinese names, headings and buttons are drawn in the right face, and no longer hold the window up.** Windows took
+  Chinese text of medium weight from the light face of Microsoft YaHei and thickened it: thinner and set wider than in
+  the design. Nothing had loaded that face, so the first time a character appeared the window waited for the disk; on a
+  slow disk opening the About page for the first time stopped it for up to 0.9 s. Such text now comes from the bold
+  face, which is loaded while the App starts.
+  - **中文的名字、标题和按钮用对了字体，也不再因此卡住窗口。** 以前中等粗细的中文，Windows 是拿微软雅黑细体描粗来画的，比设计稿细，
+    字距也更宽。这个细体没有预先加载，每个字第一次出现时，窗口都要等硬盘：在慢硬盘上，第一次打开「关于」页最长停 0.9 秒。现在改用
+    App 启动时就加载好的粗体。
+- **A long group chat shows all of its notices.** Scrolling back through a chat of more than 200 messages skipped the
+  notices that fell between two pages, and never showed the first ones: who founded the organization and who joined it.
+  - **长的群聊不再漏掉通知。** 群聊超过 200 条、往上翻旧消息时，夹在两页之间的通知以前不显示，最早那些（谁创建了组织、谁加入）也
+    一直看不到。现在每条都在。
+- **Relic stays quick as its history grows.** The store kept every message, event and tool call without an index, so each
+  look at one organization went through all of them, and the App did so once a second only to see whether anything had
+  changed. They are looked up now. With 100,000 tool calls and 56,000 events, about two months of work, opening a small
+  organization reads its overview in 37 ms instead of 115 ms and its chat in 24 ms instead of 98 ms, the look for changes
+  takes 3 ms instead of 120 ms, and what a rule looks up before a tool call 3 ms instead of 40 ms. The indexes are built
+  once, in about half a second, the first time this version opens the store.
+  - **历史记录多了也不变慢。** 以前消息、事件和工具调用都没有索引，每看一次某个组织都要把全部记录过一遍；App 还每秒这样过一遍，只为
+    看有没有变化。现在直接查到要的那几条。按 10 万次工具调用、5.6 万条事件（约两个月的量）算：打开一个小组织，概况从 115 毫秒降到
+    37 毫秒，群聊从 98 毫秒降到 24 毫秒；每秒那次检查从 120 毫秒降到 3 毫秒；工具调用前规则要查的记录从 40 毫秒降到 3 毫秒。索引在
+    新版第一次打开数据时建一次，约半秒。
+- **Large organizations open faster.** To show one page of a chat, Relic read the whole text of the last 5,000
+  messages, and an organization's overview went through every read mark it has. It now reads the text only of the
+  messages it shows and counts read marks together. In an organization with 42 members and 6,500 messages, the overview
+  is ready in about 0.12 s instead of 0.56 s, and its group chat in 54 ms instead of 71 ms.
+  - **大组织打开更快。** 以前显示一页聊天，要把最近 5000 条消息的正文全部读出来；取组织概况时，还要把每条已读记录都过一遍。
+    现在只读要显示的那几条的正文，已读记录合在一起数。42 个成员、6500 条消息的组织，概况从 0.56 秒降到约 0.12 秒，群聊从 71
+    毫秒降到 54 毫秒。
+- **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
+  an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
+  and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
+  saying which session, since when and for what. For a Codex chat you got that message only when a later wake-up found it
+  waiting; a turn Relic had started itself could wait for up to six hours without a word. Now you hear of that one too.
+  - **桌面版成员等你处理时，Relic 会告诉你。** 成员在 Claude 桌面版里的会话停在等你批准或等你回答时，Relic 以前当它能收消息，把下一次
+    叫醒塞到弹窗后面，也不告诉任何人。现在这样的会话算作在忙：发给它的消息先排队；等满一分钟，你会收到一条消息，说明是哪个会话、
+    从什么时候起、在等什么。Codex 聊天以前只有后来的叫醒碰上它在等，你才会收到这条消息；Relic 自己开的回合停住了，最长六小时都没人
+    告诉你，现在也会告诉你。
+- **A sleeping Desktop member no longer waits for one busy session.** When a Claude Desktop seat's session is not running,
+  a member's live Desktop session starts it, by preference the secretary-general's. While that one was in a turn, Relic
+  waited for it however long the turn took, even with other members' sessions idle: on 2026-12-20 a member stayed asleep
+  for 40 minutes that way. Now, five minutes after the message was written, any other member's idle session does it.
+  - **没在运行的桌面版成员，不再只等一个忙着的会话。** Claude 桌面版席位的会话没在运行时，要请一个在运行的成员桌面会话把它拉起来，
+    优先用秘书长的。以前秘书长的会话在忙，Relic 就一直等它，哪怕别的成员会话闲着：12-20 有个成员因此 40 分钟没醒。现在消息发出
+    满五分钟还没等到，就改请其他闲着的成员会话来拉。
+- **A seat's Desktop session titled otherwise can be started again.** When a Claude Desktop seat's session is not
+  running, a member's live Desktop session starts it, and it was asked to find it by the title
+  `<organization> · <member>`. A session that kept another title (one started for a task and seated afterwards) was
+  never found, so the seat could not be woken until someone opened it. Relic now keeps the app's own id of each seat's
+  Desktop session from the turns it runs, and the relay names that id first and the title only when no session has it.
+  - **标题不一样的桌面会话也能重新拉起来。** Claude 桌面版席位的会话没在运行时，Relic 请一个在运行的成员桌面会话把它拉起来，
+    以前只让它按「组织名 · 成员名」这个标题找。会话保留着别的标题时（比如先为某个任务开的会话，后来才坐上席位），就永远找不到，
+    得等人自己打开它才能叫醒。现在会话每跑一轮，Relic 就记下桌面应用给它的编号；代为拉起时先按编号找，没有这个编号的会话才按标题找。
+- **Rules on `Bash` cover PowerShell too.** Claude Code on Windows also runs commands with its `PowerShell` tool, and a
+  strong rule on `Bash` (a disk gate, "run the tests before you commit") did not see them. PowerShell counts as `Bash`
+  now, and its runs count where a rule asks for a command first. A rule written with a harness's own name for its shell
+  or patch tool (`PowerShell`, `exec_command`, `apply_patch`) holds for every member, as `Bash` and `Edit` do.
+  - **`Bash` 规则也管 PowerShell。** Windows 上的 Claude Code 还会用 `PowerShell` 工具跑命令，写给 `Bash` 的强规则（比如磁盘
+    门禁、「提交前先跑测试」）以前看不到这些命令。现在 PowerShell 算作 `Bash`，规则要求「先跑某条命令」时，用 PowerShell 跑的
+    也算。规则里直接写各家自己的工具名（`PowerShell`、`exec_command`、`apply_patch`）也一样管所有成员，和写 `Bash`、`Edit` 一样。
+- **The organization chart fits one screen, or grows downwards.** It used to be one long strip (each organization
+  without children took a column), shown at about 45% for 16 organizations. Now organizations below a depth hang their
+  children in a column under them, top-level trees wrap into rows, and the App picks the layout that fits the window
+  best; when nothing fits at 75%, the chart starts at the top and continues downwards. Cards are narrower and taller
+  (176 × 124). Scroll moves the chart; Ctrl+scroll (Cmd+scroll on a Mac) or a pinch zooms.
+  - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
+    较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
+    更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
+- **New members start in the desktop app.** On Windows, a new member that runs in Claude Code or Codex (**Command line
+  or desktop** in Add member, or a template's session seat) opens in the Claude or Codex desktop app when it is
+  installed, so you find it there instead of in a terminal. Members that run in the Relic App, and existing seats, stay
+  as they are. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session
+  works again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，在 Claude Code、Codex 里运行的新成员（「添加成员」里的
+    「命令行或桌面版」，或模板的「会话」席位）默认在桌面版里打开，不再开在终端里找不到。「在 App 里运行」的成员和已有席位不变。
+    给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用（以前 `claude --desktop` 会失败），新的
+    Codex 桌面版对话会在 Codex 里打开。
+- **A desktop member is offered only the settings that hold.** The Claude or Codex app runs a desktop member's turns
+  with its own settings, so a seat set to `workspace-write` could run with full access in the Codex app. Add member and
+  Edit setup no longer offer a desktop member permission and environment variables (nor, in Claude, a model and
+  effort); a line in their place says whose settings it follows. A new member given a permission or environment
+  variables runs on the command line, where every turn uses them, and the answer says so; asking for either together
+  with the desktop app is refused with the reason. An edit keeps every setting it does not name. A desktop member's
+  card shows the model the app really used, and none until that is known, not the one stored on the seat.
+  - **桌面版成员只给出真正起作用的设置。** 桌面版成员的回合由 Claude 或 Codex 应用按自己的设置跑，所以席位上写着
+    `workspace-write`，在 Codex 应用里跑的却可能是完全访问。现在「添加成员」和「改配置」选桌面版时不再给出权限和环境变量
+    （Claude 连模型和推理强度也不给），原位置写明它按哪里的设置走。给了权限或环境变量的新成员开在命令行，那里每一轮都用这些
+    设置，返回结果里会写明原因；要了这两项又指定桌面版的会被拒绝，并说明原因。改配置时没提到的设置都原样保留。桌面版成员名片
+    上的模型，改成应用实际用的那个（还不知道就不显示），不再是席位里存的那个。
+- **Four protocol bugs fixed.**
+  - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
+    notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once
+    with the error, and the same call made again within 10 minutes runs: the work is never blocked for good. A reply
+    a rule on `Reply` judges is sent back once. Each failure is an event, announced in the group chat once a day and
+    logged in `<RELIC_HOME>/logs/hook-errors.log`. When a check program fails under `on_error: allow`, the member is
+    now told after the call that it ran unchecked.
+  - **Rules on Relic's own tools are refused.** Relic never runs a rule on its own tools, so such a rule looked
+    complete and never stopped a call. Proposing one is refused now, and so is a `require_before` only Relic's own
+    calls could meet (they are not counted) and a check example that calls them. Rules already in effect that name
+    them are marked "never enforced" in members' context. The `research` tool counts as one of Relic's own tools too:
+    the hook names its caller, and rules no longer cover it.
+  - **A long list of protocols no longer pushes out the rest of the context.** Members' context is limited to 9500
+    characters and was cut at its end, so a long list of protocols pushed out tasks, messages and the general
+    instructions. Now unread messages get their room first (up to 4500 characters) and the organization's context is
+    fitted into the rest: what `status` shows anyway goes first, then protocols shorten, then only their titles stay,
+    strong ones first, each saying where to read it in full.
+  - **One protocol has one version in effect.** Two revisions proposed side by side could both take effect. Now the
+    first revision or retirement to pass wins, and the other proposals naming the same protocol close without taking
+    effect, with a notice in the group chat; so do proposals naming a protocol you retire. A revised override in an
+    organization below keeps overriding (the protocol above came back beside it).
+  - **修了协议的四个 bug。**
+    - **hook 出错不再放行。** 以前 Relic 自己的 hook 出错时调用照样执行，只发一条提示，生效的协议就悄悄失效了。现在强协议管的调用
+      先被拦一次并说明错误，10 分钟内再做一次同样的调用才放行，不会把工作拦死；`Reply` 规则管的回复会被打回一次。每次出错都记
+      事件，群聊一天提示一次，并写进 `<RELIC_HOME>/logs/hook-errors.log`。判断程序在 `on_error: allow` 下出错放行时，成员事后会
+      收到提示：这次调用没经过检查。
+    - **不再接受针对 Relic 自己工具的规则。** Relic 从不在自己的工具上执行规则，这种规则看着完整，其实什么也拦不住。现在提这种规则
+      会被拒绝；只有 Relic 自己的调用才能满足的 `require_before`（这些调用不计数），以及调用 Relic 工具的判断程序示例，也会被
+      拒绝。已经生效的这类规则，在成员上下文里标为「从不执行」。`research` 工具现在也算 Relic 自己的工具：hook 会填上调用者，
+      规则也不再管它。
+    - **协议多了不再挤掉别的内容。** 成员上下文上限 9500 字符，以前从末尾截断，协议一多就把任务、消息和通用说明挤掉。现在未读
+      消息先占位置（最多 4500 字符），组织上下文排进剩下的篇幅：先去掉 `status` 里也能看到的内容，再把协议缩短，最后只留标题，
+      强协议优先，每条都写明去哪看全文。
+    - **同一条协议只有一个版本生效。** 以前同时提的两个修订可以都生效。现在先通过的修订或废止生效，指向同一条协议的其他提案作废，
+      群聊里有提示；你废除一条协议时，指向它的提案也一起作废。下级组织覆盖上级协议后再改版，仍然覆盖着（以前上级那条会重新出现）。
+- **Protocol lock.** You can lock an organization's protocols, for example while an evaluation runs, with
+  `scripts/relic_protocol_lock.py lock --org <id or name> [--inherit] [--reason ...]` or the App server's
+  `POST /api/org/<id>/protocol_lock`.
+  - While locked, members neither propose (new protocols, revisions, retirements) nor vote, and no organization
+    above issues protocols into it. Protocols in effect keep binding, and members still record their use.
+  - The lock covers the organization's subgroups; with `--inherit` it also covers every organization below.
+  - Members read the lock and your reason in their context, and reflections stop asking them for a protocol.
+  - You can still issue and retire protocols yourself.
+  - **锁定协议**：可以锁定一个组织的协议，比如评测期间。用 `scripts/relic_protocol_lock.py lock --org <组织>
+    [--inherit] [--reason ...]`，或者 App 服务的 `POST /api/org/<id>/protocol_lock`。
+    - 锁定期间成员不能提协议（新协议、修订、废止都算），也不能投票，上级也不能往这里下发协议。已经生效的协议照常约束，成员也照常记录使用。
+    - 锁定同时管住这个组织的子组；加 `--inherit` 时，下面各层组织也一起锁住。
+    - 成员在上下文里能看到锁定和原因，反思时也不再催他们提协议。
+    - 你本人照样可以下发和撤销协议。
 - The installer's last lines name the current Codex too: when Codex has not approved Relic's hooks, it says to
   open the Relic plugin under Plugins in the Codex app and choose Trust all (or trust them in Settings, Hooks), and
   to run `/hooks` in the Codex CLI. It said `/hooks` alone, which the Codex app's chat box no longer takes.
   - 安装器最后的提示也改成新版 Codex 的位置：Codex 还没信任 Relic 的钩子时，提示在 Codex 桌面版的「插件」里打开
     Relic 点「全部信任」（或在「设置 → Hooks」里信任），命令行版 Codex 输 `/hooks`。原来只写了 `/hooks`，桌面版
     聊天框已经不认这个命令。
+- The organization chart fits on one screen when it can, and otherwise grows downwards instead of into a long strip.
+  Its cards are narrower and taller (the name may take two lines; decisions and shared members show only when there
+  are any). The organizations under a department hang in a column below it when that keeps the chart on one screen;
+  among the ways to lay it out, the chart takes the one that shows it largest, a narrower one when the sizes are close.
+  When nothing fits at a readable size (75%), it keeps its full width readable, starts at the top and continues below.
+  Scrolling now moves the chart; Ctrl+scroll (⌘ or Ctrl on a Mac) or a pinch zooms. On 2026-12-14 the person's 16
+  organizations made a strip of 11 columns that fitted the window at about 45%; they now fit at about 91%. Windows and
+  macOS compute the same layout: `scripts/orgchart_layout.py` is the reference and writes
+  `native/fixtures/orgchart-layout.json`, which both clients' tests check card by card and line by line.
+  - 组织关系图能放进一屏时就放进一屏，放不下就往下延伸，不再拉成很长的一条横排。卡片改得更窄更高（名字可以占两行；有待决定
+    的事、有兼任的成员时才显示这两项）。能保住一屏时，部门下面的组织竖着挂在它下面；在各种排法里取显示得最大的一种，大小
+    差不多时取更窄的。哪种都没法以能看清的大小（75%）放下时，宽度保持能看清，从顶部开始往下延伸。滚动现在是移动关系图；
+    按住 Ctrl 滚动（Mac 上 ⌘ 或 Ctrl）或双指捏合是缩放。2026-12-14 你的 16 个组织排成 11 列的横条，缩到约 45% 才放得下；
+    现在约 91%。Windows 和 macOS 算的是同一个排版：参考实现是 `scripts/orgchart_layout.py`，它生成
+    `native/fixtures/orgchart-layout.json`，两端的测试逐张卡片、逐条连线核对。
 
 ## v0.9.1-beta.1 — 2026-12-14
 

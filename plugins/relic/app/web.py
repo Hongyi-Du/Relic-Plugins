@@ -200,7 +200,7 @@ class App:
         self.token = secrets.token_urlsafe(24)
         self.instance = secrets.token_hex(16)
         self.port = port
-        self._stamps = {}
+        self._tops = {}
         self._orgs = None
         self.stopping = threading.Event()
         self.processes = ProcessRegistry()
@@ -224,6 +224,22 @@ class App:
             if self.server:
                 threading.Thread(target=self.server.shutdown, name="relic-app-stop", daemon=True).start()
 
+    def changed(self, db):
+        """The organizations with an event, a message or a tool call since the last look (none at the first one). Only
+        the new rows are read: this runs every second, and each table's highest number per organization, which it used
+        to compare, meant reading 170,000 rows every time."""
+        found = []
+        for table, column in (("events", "seq"), ("messages", "id"), ("activity", "id")):
+            top = self._tops.get(table)
+            if top is None:
+                self._tops[table] = db.execute("SELECT COALESCE(MAX(%s), 0) FROM %s" % (column, table)).fetchone()[0]
+                continue
+            for number, org_id in db.execute("SELECT %s, org_id FROM %s WHERE %s>?" % (column, table, column), (top,)):
+                self._tops[table] = max(self._tops[table], number)
+                if org_id not in found:
+                    found.append(org_id)
+        return found
+
     def watch(self):
         """Tell the page when an organization changed (any process may write the store)."""
         last_reap = last_drive = time.time()
@@ -242,18 +258,12 @@ class App:
                     pass
             try:
                 with self.store.db() as db:
-                    stamps = {}
-                    for table, column in (("events", "seq"), ("messages", "id"), ("activity", "id")):
-                        for org_id, top in db.execute("SELECT org_id, MAX(%s) FROM %s GROUP BY org_id" % (column, table)):
-                            stamps.setdefault(org_id, []).append(top or 0)
+                    changed = self.changed(db)
                     orgs = tuple(sorted(r[0] for r in db.execute("SELECT id FROM orgs")))
             except Exception:
                 continue
-            for org_id, stamp in stamps.items():
-                key = tuple(stamp)
-                if self._stamps.get(org_id) not in (None, key):
-                    self.bus.publish({"type": "org", "org": org_id})
-                self._stamps[org_id] = key
+            for org_id in changed:
+                self.bus.publish({"type": "org", "org": org_id})
             if self._orgs is not None and orgs != self._orgs:
                 self.bus.publish({"type": "orgs"})
             self._orgs = orgs
@@ -339,30 +349,49 @@ class App:
 
     def add_seat(self, org_id, a):
         """A member whose session runs in Claude Code or Codex itself, on the command line or in the desktop app: model,
-        effort, folder or its own git worktree, permission and environment variables. With edit, the member's
-        configuration changes; with start, its first session starts now (the introduction turn)."""
+        effort, folder or its own git worktree, permission and environment variables. The last two are for the command
+        line: the desktop app runs a member with its own settings (2026-12-20: Codex seats set to workspace-write ran
+        with full access in the Codex app). So a new member that names one of them runs on the command line unless the
+        call says where, and the answer's note says so (it does not open in Claude or Codex); naming one for a desktop
+        member is refused. With edit, the member's configuration changes and what the call leaves out stays; with
+        start, its first session starts now (the introduction turn)."""
         name = (a.get("name") or "").strip()
         if not name:
             raise OrgError(i18n.t("api.need_name", self.lang()))
-        config = {k: str(a.get(k) or "").strip() for k in ("model", "effort", "folder", "environment", "permission")}
-        harness = a.get("harness") or "claude-code"
-        surface = a.get("surface")
-        if not surface:  # an edit keeps the seat's own; a new member goes to the desktop app where Relic can start it there
-            own = ((self.store.get(org_id)["members"].get(name) or {}).get("config") or {}) if a.get("edit") else {}
-            surface = (own["surface"] if own.get("harness") == harness and own.get("surface") in ("cli", "gui")
-                       else platform_support.new_member_surface(harness))
-        config.update(harness=harness, surface=surface, env=runner.parse_env(a.get("env") or ""))
-        if config["harness"] not in ("claude-code", "codex") or config["surface"] not in ("cli", "gui"):
+        seat = self.store.get(org_id)["members"].get(name) if a.get("edit") else None
+        if a.get("edit") and seat is None:
+            raise OrgError("Unknown member " + name)
+        own = (seat or {}).get("config") or {}
+        harness = a.get("harness") or own.get("harness") or "claude-code"
+        if own.get("surface") not in ("cli", "gui"):
+            own = {}
+        elif own.get("harness") != harness:  # the other client has its own models, efforts and permissions
+            own = {k: own[k] for k in ("folder", "environment", "env") if k in own}
+        limits = any(str(a.get(k) or "").strip() for k in ("permission", "env"))
+        app, answer = "Codex" if harness == "codex" else "Claude", {"member": name}
+        surface = a.get("surface") or own.get("surface")
+        if not surface:
+            surface = platform_support.new_member_surface(harness)
+            if limits and surface == "gui":
+                surface = "cli"
+                answer["note"] = i18n.t("api.on_command_line", self.lang(), member=name, app=app)
+        if harness not in ("claude-code", "codex") or surface not in ("cli", "gui"):
             raise OrgError(i18n.t("api.host_harness", self.lang()))
+        if surface == "gui":
+            if limits:
+                raise OrgError(i18n.t("api.desktop_settings", self.lang(), app=app))
+            a = {k: v for k, v in a.items() if k not in ("permission", "env")}  # an empty one clears nothing
+        fields = ("model", "effort", "folder", "environment", "permission")
+        config = {**dict.fromkeys(fields, ""), "env": {}, **own, "harness": harness, "surface": surface}
+        config.update({k: str(a[k] or "").strip() for k in fields if k in a})
+        if "env" in a:
+            config["env"] = runner.parse_env(a["env"] or "")
         config["folder"] = config["folder"] or str(Path.home())
         config["environment"] = config["environment"] if config["environment"] in ("local", "worktree") else "local"
         config["permission"] = runner.checked_permission(config)
         runner.checked_model(config)
         role = (a.get("role") or "").strip()
-        if a.get("edit"):
-            seat = self.store.get(org_id)["members"].get(name)
-            if seat is None:
-                raise OrgError("Unknown member " + name)
+        if seat is not None:
             self.store.set_config(org_id, name, config)
             if role and role != seat.get("role", ""):
                 self.store.add_seat(org_id, name, role)
@@ -372,7 +401,7 @@ class App:
                 org = self.store.get(org_id)
                 runner.start_turn(org_id, name, runner.introduction(org, name), new_session=True, open_after=True)
         self.bus.publish({"type": "org", "org": org_id})
-        return {"member": name, "config": config}
+        return dict(answer, config=config)
 
     @staticmethod
     def sessions():
@@ -502,6 +531,14 @@ class App:
         p = self.store.issue_by_person(org_id, a)
         self._changed_all()
         return p
+
+    def lock_protocols(self, org_id, a):
+        """The person locks or unlocks an organization's protocols ({on, reason?, inherit?}): while locked, its members
+        neither propose nor vote (Store.lock_protocols_by_person)."""
+        result = self.store.lock_protocols_by_person(org_id, bool(a.get("on", True)), a.get("reason", ""),
+                                                     bool(a.get("inherit")))
+        self._changed_all()
+        return result
 
     def _changed_all(self):
         self.bus.publish({"type": "orgs"})
@@ -1011,6 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(app.close_group(org_id, a))
                 if action == "protocols":  # the person issues a protocol: in effect at once, with no vote
                     return self._json(app.issue_protocol(org_id, a))
+                if action == "protocol_lock":  # the person locks or unlocks the organization's protocols
+                    return self._json(app.lock_protocols(org_id, a))
                 if action == "secretary":
                     hub.make_secretary(org_id, a["member"])
                     return self._json({"ok": True})

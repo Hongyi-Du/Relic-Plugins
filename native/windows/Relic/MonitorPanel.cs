@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     private long monitorReadAt, stopAllArmedAt;
     private bool monitorTimerWired;
     private readonly DispatcherTimer monitorTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-    private StackPanel? monitorLive, monitorUsage;
+    private FramedLists? monitorLists;  // while the panel is open: who is working, and the token statistics below it
     private string usageSpan = "7d", usageGroup = "agent", usageOrg = "", usageAgent = "";
     private const int ChartSeries = 7;  // named series in a chart; the rest are summed into one gray series
     private static readonly (string Light, string Dark)[] seriesColors =
@@ -52,10 +52,14 @@ public sealed partial class MainWindow
             var before = MonitorWorking;
             monitorData = data;
             if (MonitorWorking != before) DrawToolbar();
-            if (monitorLive != null) DrawMonitor();
+            DrawMonitor();
         }
         catch (Exception) { }
     }
+
+    // The timers of the panels call a method of the window. A lambda in the method that opens the panel shares one object
+    // with the other lambdas there, so the timer kept the first panel, with every row of it, for as long as the App ran.
+    private void MonitorTimerTick(object? sender, object args) { if (monitorLists != null) _ = ReadMonitorNow(); }
 
     private async Task OpenMonitor()
     {
@@ -63,21 +67,21 @@ public sealed partial class MainWindow
         if (!monitorTimerWired)
         {
             monitorTimerWired = true;
-            monitorTimer.Tick += (_, _) => { if (monitorLive != null) _ = ReadMonitorNow(); };
+            monitorTimer.Tick += MonitorTimerTick;
         }
-        var panel = new StackPanel { Spacing = 18 };
-        monitorLive = new StackPanel { Spacing = 10 };
-        monitorShown.Clear();
-        monitorUsage = new StackPanel { Spacing = 10 };
-        panel.Children.Add(monitorLive);
-        panel.Children.Add(monitorUsage);
+        var live = new StackPanel { Spacing = 10 }; var usage = new StackPanel { Spacing = 10 };
+        var panel = new StackPanel { Spacing = 18, Children = { live, usage }, MinHeight = DialogContentHeight };
+        // The boxes and charts of the statistics cost more than a row, so they come one by one.
+        var lists = monitorLists = new FramedLists("monitor", (live, 4), (usage, 1));
         DrawMonitor();
         DrawUsage();
+        lists.Round();
         monitorTimer.Start();
-        _ = ReadMonitorNow();
-        _ = ReadUsage();
+        var reads = Task.WhenAll(ReadMonitorNow(), ReadUsage());
+        // The dialog keeps one height while the panel fills, then takes the height of what is in it.
+        lists.Finished = () => { if (reads.IsCompleted) panel.MinHeight = 0; };
         try { await Show(T("mon.title"), panel, 900); }
-        finally { monitorTimer.Stop(); monitorLive = null; monitorUsage = null; }
+        finally { lists.Stop(); if (monitorLists == lists) { monitorTimer.Stop(); monitorLists = null; } }
     }
 
     private string FormatTokens(double n)
@@ -104,50 +108,14 @@ public sealed partial class MainWindow
     }
 
     // ---------------- who is working ----------------
-    // The live part is a list of items, each with a key that holds everything it draws and a way to build it. A
-    // refresh (every 5 s while the panel is open) keeps every item whose key did not change, and builds the changed
-    // ones a few per dispatcher turn, so that no turn holds the UI thread for long. 2026-12-13: the person's computer
-    // had 642 sessions to list; drawing every row at once, and again every 5 s, kept the window from answering.
-    private readonly record struct MonitorItem(string Key, Func<UIElement> Build);
-    private readonly List<string> monitorShown = new();
-    private int monitorDraw, monitorDrawn;  // the latest draw, and the latest one whose every item is built
     // At most this many rows by name; the server names fewer (relic_core/monitor.py), an older one may send them all.
-    private const int MonitorAgentsShown = 40, MonitorOthersShown = 20, MonitorBuildsPerTurn = 6;
+    private const int MonitorAgentsShown = 40, MonitorOthersShown = 20;
 
-    private void DrawMonitor()
-    {
-        var live = monitorLive;
-        if (live == null) return;
-        var items = MonitorItems();
-        var draw = ++monitorDraw;
-        void Step(int from)
-        {
-            if (draw != monitorDraw || monitorLive != live) return;  // a newer draw, or the panel closed
-            var built = 0; var i = from;
-            for (; i < items.Count && built < MonitorBuildsPerTurn; i++)
-            {
-                if (i < monitorShown.Count && i < live.Children.Count && monitorShown[i] == items[i].Key) continue;
-                var element = items[i].Build();
-                if (i < live.Children.Count) live.Children[i] = element; else live.Children.Add(element);
-                if (i < monitorShown.Count) monitorShown[i] = items[i].Key; else monitorShown.Add(items[i].Key);
-                built++;
-            }
-            if (i < items.Count)
-            {
-                var next = i;
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Step(next));
-                return;
-            }
-            while (live.Children.Count > items.Count) live.Children.RemoveAt(live.Children.Count - 1);
-            if (monitorShown.Count > items.Count) monitorShown.RemoveRange(items.Count, monitorShown.Count - items.Count);
-            monitorDrawn = draw;
-        }
-        Step(0);
-    }
+    private void DrawMonitor() => monitorLists?.Draw(0, MonitorItems());
 
-    private List<MonitorItem> MonitorItems()
+    private List<FramedLists.Item> MonitorItems()
     {
-        var items = new List<MonitorItem>();
+        var items = new List<FramedLists.Item>();
         var look = presentationVersion + "|" + words.Language + "|";  // a new language or theme builds every item again
         void Add(string key, Func<UIElement> build) => items.Add(new(look + key, build));
         void Line(string text, double size = 12) => Add("quiet:" + size + ":" + text, () => Quiet(text, size));
@@ -212,7 +180,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 4 };
         var working = (int)Num(totals, "working");
         body.Children.Add(TwoColumns(Heading(name, 14), Quiet(working > 0 ? T("mon.n_working", ("n", working)) : T("mon.none_working"))));
-        var big = Text(FormatTokens(Num(totals, "five_hours")), 22); big.FontWeight = FontWeights.SemiBold;
+        var big = Heading(FormatTokens(Num(totals, "five_hours")), 22);
         body.Children.Add(big);
         body.Children.Add(Quiet(T("mon.in_five_hours")));
         var rate = Num(totals, "rate");
@@ -388,33 +356,41 @@ public sealed partial class MainWindow
         return label.Length > 0 ? label : T("mon.unseated");
     }
 
-    private void DrawUsage()
+    private void DrawUsage() => monitorLists?.Draw(1, UsageItems());
+
+    private List<FramedLists.Item> UsageItems()
     {
-        var section = monitorUsage;
-        if (section == null) return;
-        section.Children.Clear();
-        section.Children.Add(Heading(T("mon.usage"), 16));
-        var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        filters.Children.Add(UsageChoice(new[] { ("today", T("mon.span_today")), ("24h", T("mon.span_24h")), ("7d", T("mon.span_7d")),
-            ("30d", T("mon.span_30d")), ("90d", T("mon.span_90d")) }, usageSpan, value => usageSpan = value));
-        filters.Children.Add(UsageChoice(new[] { ("session", T("mon.by_session")), ("agent", T("mon.by_agent")), ("org", T("mon.by_org")) },
-            usageGroup, value => usageGroup = value));
-        var orgChoices = new List<(string, string)> { ("", T("mon.all_orgs")) };
+        var items = new List<FramedLists.Item>();
+        var look = presentationVersion + "|" + words.Language + "|";
+        void Add(string key, Func<UIElement> build) => items.Add(new(look + key, build));
+        Add("heading", () => Heading(T("mon.usage"), 16));
+        var orgChoices = new List<(string Value, string Label)> { ("", T("mon.all_orgs")) };
         foreach (var o in usageData["filters"].Rows("orgs")) orgChoices.Add((o.Text("id"), o.Text("name")));
         orgChoices.Add(("-", T("mon.unseated")));
-        filters.Children.Add(UsageChoice(orgChoices, usageOrg, value => { usageOrg = value; usageAgent = ""; }));
-        var agentChoices = new List<(string, string)> { ("", T("mon.all_agents")) };
+        var agentChoices = new List<(string Value, string Label)> { ("", T("mon.all_agents")) };
         foreach (var a in usageData["filters"].Rows("agents"))
             if (usageOrg.Length == 0 || usageOrg == "-" || a.Text("org") == usageOrg) agentChoices.Add((a.Text("key"), a.Text("label")));
-        filters.Children.Add(UsageChoice(agentChoices, usageAgent, value => usageAgent = value));
-        section.Children.Add(filters);
+        Add("filters:" + string.Join('\u001f', new[] { usageSpan, usageGroup, usageOrg, usageAgent }
+            .Concat(orgChoices.Concat(agentChoices).SelectMany(choice => new[] { choice.Value, choice.Label }))), () =>
+        {
+            var filters = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            filters.Children.Add(UsageChoice(new[] { ("today", T("mon.span_today")), ("24h", T("mon.span_24h")), ("7d", T("mon.span_7d")),
+                ("30d", T("mon.span_30d")), ("90d", T("mon.span_90d")) }, usageSpan, value => usageSpan = value));
+            filters.Children.Add(UsageChoice(new[] { ("session", T("mon.by_session")), ("agent", T("mon.by_agent")), ("org", T("mon.by_org")) },
+                usageGroup, value => usageGroup = value));
+            filters.Children.Add(UsageChoice(orgChoices, usageOrg, value => { usageOrg = value; usageAgent = ""; }));
+            filters.Children.Add(UsageChoice(agentChoices, usageAgent, value => usageAgent = value));
+            return filters;
+        });
         var starts = usageData.Rows("starts").Select(start => Num(start, "")).ToList();
         if (starts.Count == 0)
         {
-            section.Children.Add(Quiet(usageData.Flag("failed") || usageData["span"] != null ? T("mon.usage_none") : T("common.loading")));
-            return;
+            var none = usageData.Flag("failed") || usageData["span"] != null ? T("mon.usage_none") : T("common.loading");
+            Add("none:" + none, () => Quiet(none));
+            return items;
         }
-        section.Children.Add(Text(T("mon.usage_total", ("n", FormatTokens(Num(usageData, "total")))), 13));
+        var total = T("mon.usage_total", ("n", FormatTokens(Num(usageData, "total"))));
+        Add("total:" + total, () => Text(total, 13));
         var hourly = usageData.Text("bucket") == "hour";
         var labels = starts.Select(start => DateTimeOffset.FromUnixTimeSeconds((long)start).ToLocalTime()
             .ToString(hourly ? "HH" : "M/d", CultureInfo.InvariantCulture)).ToList();
@@ -443,19 +419,24 @@ public sealed partial class MainWindow
             }
             lines.Add((T("mon.other_series", ("n", count)), sum, restTotal, Paint(seriesColors[^1].Light, seriesColors[^1].Dark)));
         }
-        section.Children.Add(Quiet(T("mon.chart_bars"), 12));
-        section.Children.Add(StackedBars(labels, lines));
-        section.Children.Add(Quiet(T("mon.chart_lines"), 12));
-        section.Children.Add(CumulativeLines(labels, lines));
-        var legend = new StackPanel { Spacing = 4 };
-        foreach (var line in lines)
+        var data = hourly + usageData["starts"]!.ToJsonString() + usageData["series"]?.ToJsonString();
+        Add("bars", () => Quiet(T("mon.chart_bars"), 12));
+        Add("bars:" + data, () => StackedBars(labels, lines));
+        Add("lines", () => Quiet(T("mon.chart_lines"), 12));
+        Add("lines:" + data, () => CumulativeLines(labels, lines));
+        Add("legend:" + data, () =>
         {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            item.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = line.Color, VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(Text(line.Name + "  " + FormatTokens(line.Total), 12.5));
-            legend.Children.Add(item);
-        }
-        section.Children.Add(legend);
+            var legend = new StackPanel { Spacing = 4 };
+            foreach (var line in lines)
+            {
+                var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                item.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = line.Color, VerticalAlignment = VerticalAlignment.Center });
+                item.Children.Add(Text(line.Name + "  " + FormatTokens(line.Total), 12.5));
+                legend.Children.Add(item);
+            }
+            return legend;
+        });
+        return items;
     }
 
     private void ChartAxes(Canvas canvas, double left, double top, double width, double height, double max)
@@ -483,11 +464,12 @@ public sealed partial class MainWindow
     {
         const double height = 210, left = 64, bottom = 22, top = 8;
         var canvas = new Canvas { Height = height, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var drawn = 0d;
         void Draw()
         {
-            canvas.Children.Clear();
             var width = canvas.ActualWidth; var n = labels.Count;
-            if (width <= 0 || n == 0) return;
+            if (width <= 0 || width == drawn || n == 0) return; // both events below come when the chart first appears
+            drawn = width; canvas.Children.Clear();
             var totals = new double[n];
             foreach (var line in lines) for (var i = 0; i < n; i++) totals[i] += line.Values[i];
             var max = Math.Max(1, totals.Max());
@@ -517,11 +499,12 @@ public sealed partial class MainWindow
     {
         const double height = 210, left = 64, bottom = 22, top = 8;
         var canvas = new Canvas { Height = height, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var drawn = 0d;
         void Draw()
         {
-            canvas.Children.Clear();
             var width = canvas.ActualWidth; var n = labels.Count;
-            if (width <= 0 || n == 0 || lines.Count == 0) return;
+            if (width <= 0 || width == drawn || n == 0 || lines.Count == 0) return;
+            drawn = width; canvas.Children.Clear();
             var running = lines.Select(line => { double sum = 0; return line.Values.Select(v => sum += v).ToArray(); }).ToList();
             var max = Math.Max(1, running.Max(values => values.Length > 0 ? values[^1] : 0));
             var plotWidth = Math.Max(10, width - left - 6); var plotHeight = height - bottom - top;

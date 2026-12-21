@@ -44,6 +44,13 @@ def frozen():
     return on() and os.environ.get("RELIC_FROZEN") == "1"
 
 
+def require_writable():
+    if os.environ.get("RELIC_FROZEN") == "1":
+        # Import lazily so skill() can still be loaded independently.
+        from .store import OrgError
+        raise OrgError(FIXED)
+
+
 def of(protocol):
     """Overrides change only the draw threshold. Never repair an incomplete book."""
     own = number(protocol["alpha"])
@@ -82,7 +89,7 @@ def retry_input(tool, data):
     def spaces(command):
         return re.sub(r"""'(?:[^']*)'|"(?:\\.|[^"\\])*"|\\.|[ \t]+""",
                       lambda m: " " if m[0][0] in " \t" else m[0], command).strip(" \t")
-    return {k: spaces(v) if k in ("command", "cmd") and isinstance(v, str) else v for k, v in data.items()}
+    return spaces(data["command"]) if isinstance(data.get("command"), str) else ""
 
 
 def input_record(data):
@@ -127,6 +134,14 @@ CHOICE = ("Every protocol has text, checks and a probability of blocking a viola
           "You choose the strength when proposing. A weak protocol starts at alpha 0 (record only) and a "
           "strong one at alpha 1 (block violations).")
 FIXED = "The protocol book is fixed. Checks run on covered calls and replies. Violations are recorded and may block."
+_LOCK = ("- **Locked protocols.** The person can lock an organization's protocols, and your context then says so. "
+         "While they are locked, `protocol op=propose` and `op=vote` are refused there; this also covers its subgroups, "
+         "and with inherit every organization below. Keep working by the protocols in effect, record their use, "
+         "and keep lessons in reflections or documents. Only the person locks and unlocks: never run the lock "
+         "script or work around a lock yourself.")
+_TEAM_LOCK = ("- **Locked protocols.** When the person locks the protocols, your context says so. Proposals and votes "
+              "are refused. Keep following the active protocols and recording their use. Keep lessons in reflections "
+              "or documents.")
 BASH_SUMMARY = (f"For Bash, summary keeps the first {BASH_SUMMARY_LIMIT:,} characters of the command, "
                 "including whitespace, in both examples and live calls.")
 
@@ -155,6 +170,7 @@ SKILL_LEARN = (
     ("""  - **weak**: `{title, rationale, guidance, trigger, scope, evidence}`. Shared guidance; not enforced.
   - **strong**: `{title, rationale, episode_id, rules}`, proposed from a closed episode you reflected on. Rules are enforced on every member's tool calls by the hook:
 """, _FORMAT),
+    (_LOCK, _TEAM_LOCK),
     ("## Strong rules with a check program", "## Rules with a check program"),
     ("`deny` blocks the call; the member reads `reason`", "`deny` marks a violation. If blocked, the member reads `reason`"),
     ("`review` works like `require_review`: the member gets a review request",
@@ -163,7 +179,10 @@ SKILL_LEARN = (
     ("its latest edit here (or null); `now` / `now_ts`.",
      "its latest successful edit in this task (or null); `now` / `now_ts`.\n  " + BASH_SUMMARY),
     ("from the edits in `recent`", "from successful edits in `recent`"),
-    ("and changed code is never run).", "and changed code is never run). A failure with `deny` uses the same blocking probability."),
+    ("""and changed code is never run). Under `allow` the member whose call ran
+  unchecked is told after the call.""",
+     "and changed code is never run). A failure with `deny` uses the same blocking probability. "
+     "Check failures are recorded."),
     ("judges, when it blocks or sends a call for review.", "judges, when it returns `deny` or `review`."),
     ("""Allowed calls are only counted. A deny, a review and a failure are events of the organization;
   a failure is also announced in the group chat, once a day per protocol and kind of failure, and your status names a
@@ -207,7 +226,9 @@ SKILL_FREEZE = (
      "lesson belongs to the organization rather than to one carrier:\n" + _FORMAT,
      "- Read the active protocols with `protocol op=list`. The checks can include these effects:\n"),
     ("""- Others vote (`protocol op=vote`). A proposal activates at the threshold: leader plus one more member under `leader` governance, a majority under `peer`.
-- Revise with `supersedes`, retire with `retire_target`; both go through the same vote.
+- Revise with `supersedes`, retire with `retire_target`; both go through the same vote. A protocol has one version
+  in effect: when one revision or retirement of it passes, the other proposals naming it close without taking
+  effect (`protocol op=list` says why); propose against what is in effect now if yours still applies.
 """, ""),
     ("""When the friction depends on more than a tool name and some words in its input (who did what before, in which order,
 how long ago), write the judgment as a small program. Use it only when `deny`, `require_review` or `require_before`
@@ -225,6 +246,7 @@ cannot carry the lesson.
 """, ""),
     (" Fix a broken one with a revision (`supersedes`).", ""),
     (_GOVERNANCE + "\n", ""),
+    (_TEAM_LOCK + "\n", ""),
     (" " + _TRIGGER, ""),
     ("episodes, votes, reviews and protocols", "episodes, reviews and protocols"),
     ("Write rules once with", "Rules use"),
@@ -235,7 +257,10 @@ cannot carry the lesson.
 
 def skill(text, testing=None):
     """Transform the installed skill for OrgBench's Read tool. Never edit the installation."""
-    testing = frozen() if testing is None else testing
+    if testing is None:
+        if not on():
+            return text
+        testing = frozen()
     for old, new in SKILL_LEARN:
         text = replace_once(text, old, new)
     if testing:
@@ -260,10 +285,14 @@ def tool_description(text):
     text = replace_once(text, "(P3, or <org id>/P3 from above)", "(P3)")
     if frozen():
         text = replace_once(text, propose, FIXED)
+        text = replace_once(text, " Where the person has locked the protocols, propose and vote are refused "
+                            "(use and list still work).", "")
         text = replace_once(text, " A protocol with a check rule (a judgment program of yours) also needs "
                             "summary_for_person; it takes effect by the organization's vote alone and is then copied "
                             "to the person. Revise with supersedes, retire with retire_target. A proposal becomes "
-                            "active when the organization's approval threshold is reached.", "")
+                            "active when the organization's approval threshold is reached; one version of a protocol "
+                            "is in effect, so once one revision or retirement of it passes, the other proposals naming "
+                            "it close.", "")
         text = replace_once(text, " Say in trigger when it applies (e.g. when reporting to the person). "
                             "op=vote {protocol_id, vote: approve|reject, reason}: before voting on a check rule, "
                             "read its code and examples and say what you checked.", "")

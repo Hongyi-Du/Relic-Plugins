@@ -130,9 +130,11 @@ public sealed partial class MainWindow
                         var ticks = (completed.Task.IsCompletedSuccessfully ? completed.Task.Result : Stopwatch.GetTimestamp()) - sent;
                         if (!completed.Task.IsCompletedSuccessfully && cpuAtSend.At != 0 && ticks * 1000d / Stopwatch.Frequency >= 80)
                             (waits ??= new()).Sample();
+                        // The test's own forced collections are no stall of the App.
+                        var counted = Volatile.Read(ref performanceAction) != CollectingAction;
                         var old = Interlocked.Read(ref performanceWorstTicks);
-                        if (ticks > old) Interlocked.Exchange(ref performanceWorstTicks, ticks);
-                        if (completed.Task.IsCompletedSuccessfully && ticks * 1000d / Stopwatch.Frequency > 5)
+                        if (counted && ticks > old) Interlocked.Exchange(ref performanceWorstTicks, ticks);
+                        if (counted && completed.Task.IsCompletedSuccessfully && ticks * 1000d / Stopwatch.Frequency > 5)
                             PerformanceTrace.Count("ui.dispatch", ticks * 1000d / Stopwatch.Frequency);
                         if (completed.Task.IsCompletedSuccessfully) pings++;
                         PerformanceTrace.RecordCollection();
@@ -140,7 +142,7 @@ public sealed partial class MainWindow
                         if (completed.Task.IsCompletedSuccessfully)
                         {
                             var stall = ticks * 1000d / Stopwatch.Frequency;
-                            if (stall > 100 && cpuAtSend.At != 0)
+                            if (counted && stall > 100 && cpuAtSend.At != 0)
                                 PerformanceStallCpu.Note(Volatile.Read(ref performanceAction), stall, cpuAtSend, PerformanceStallCpu.Read(), waits);
                             break;
                         }
@@ -167,6 +169,35 @@ public sealed partial class MainWindow
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
+    // Full collections off the UI thread, so the finalizers that release UI objects back on the UI thread can run.
+    private async Task CollectAll()
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            await Task.Run(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
+            await PerformanceYield();
+        }
+    }
+
+    // What a dialog showed must go once it is closed. Until 2026-12-21 the timers of the monitor, the research workbench
+    // and the overview kept the first one opened, rows and all, for as long as the App ran.
+    private const string CollectingAction = "collect closed dialogs";
+    private static void TrackShown(string name, ContentDialog dialog)
+    {
+        if (dialog.Content is not { } content) return;
+        PerformanceTrace.Track("dialog " + name, content);
+        // Show puts the panel in a scroll viewer under the title.
+        if (content is Grid layout && layout.Children.OfType<ScrollViewer>().FirstOrDefault()?.Content is { } panel)
+            PerformanceTrace.Track("dialog " + name, panel);
+    }
+    private async Task<string[]> ClosedDialogsKept()
+    {
+        Volatile.Write(ref performanceAction, CollectingAction);
+        await CollectAll();
+        return PerformanceTrace.AliveCounts().Where(kind => kind.Key.StartsWith("dialog ", StringComparison.Ordinal) && kind.Value > 0)
+            .Select(kind => kind.Key["dialog ".Length..] + " " + kind.Value).Order().ToArray();
+    }
+
     // CI-only, after the measured switches: which redraw leaves native memory
     // behind. Private bytes grew about 0.27 MB per switch, most of it live
     // allocations in the process heaps, while live labels and chat rows stayed
@@ -176,15 +207,7 @@ public sealed partial class MainWindow
     private async Task ProbeNativeLeaks()
     {
         Volatile.Write(ref performanceAction, "leak-probe");
-        async Task<long> Settled()
-        {
-            for (var pass = 0; pass < 3; pass++)
-            {
-                await Task.Run(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
-                await PerformanceYield();
-            }
-            return PerformanceTrace.HeapAllocated();
-        }
+        async Task<long> Settled() { await CollectAll(); return PerformanceTrace.HeapAllocated(); }
         async Task Measure(string name, int count, Func<int, Task> step)
         {
             var before = await Settled(); var managedBefore = GC.GetTotalMemory(false);
@@ -409,18 +432,17 @@ public sealed partial class MainWindow
         var expectedAnchorPage = -1;
         VirtualRows.ReadingAnchor? expectedReadingAnchor = null;
         var observedAnchorCases = 0;
-        void ObserveReadingAnchor()
-        {
-            if (expectedAnchorPage == chatPages && loadingOlder && chatScroll.VerticalOffset < 32)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
-        }
+        var insertionObserved = false;
         void ObserveItemsReplacing()
         {
-            // A far scroll may initially expose only unmaterialized hosts.
-            // Observe the actual old content immediately before its replacement,
-            // without creating a row or steering the product's scroll state.
-            if (expectedAnchorPage >= 0 && chatPages == expectedAnchorPage + 1 && loadingOlder)
-                expectedReadingAnchor ??= stream.ReadVisibleAnchor(chatScroll);
+            // What the person can read right before the older page goes in, and
+            // where: the first message drawn in the view. A row that is still
+            // an empty place with an estimated height is not that. Taking one,
+            // seen when the view had just reached the top, compared the place
+            // after the insertion with one that no message ever had.
+            if (insertionObserved || expectedAnchorPage < 0 || chatPages != expectedAnchorPage + 1 || !loadingOlder) return;
+            insertionObserved = true;
+            expectedReadingAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true);
         }
         var diagnostics = new JsonObject(); var checkpoints = new JsonArray(); var inputEvents = new JsonArray();
         diagnostics["checkpoints"] = checkpoints; diagnostics["events"] = inputEvents;
@@ -489,7 +511,6 @@ public sealed partial class MainWindow
                 if (chatScroll.VerticalOffset < 32) topWheelEvents++;
             }
             ObserveWheel("chatScroll", args);
-            ObserveReadingAnchor();
         };
         Microsoft.UI.Xaml.Input.PointerEventHandler rootWheel = (_, args) => { rootWheelEvents++; ObserveWheel("root", args); };
         Microsoft.UI.Xaml.Input.KeyEventHandler endKey = (_, args) =>
@@ -505,7 +526,6 @@ public sealed partial class MainWindow
             if (args.IsIntermediate) return;
             viewEvents++;
             if (chatScroll.VerticalOffset < 32) topEvents++;
-            ObserveReadingAnchor();
             if (inputEvents.Count < 16) inputEvents.Add(new JsonObject { ["event"] = "ViewChanged", ["vertical_offset"] = chatScroll.VerticalOffset,
                 ["keep_latest"] = keepLatest, ["loading_older"] = loadingOlder });
         };
@@ -528,8 +548,7 @@ public sealed partial class MainWindow
                     await Task.Delay(20);
                 }
             }
-            long[] MessageIds() => messages.Where(row => row.Text("type") == "message")
-                .Select(row => long.TryParse(row.Text("id"), out var id) ? id : 0).Where(id => id > 0).Distinct().ToArray();
+            long[] MessageIds() => messages.Where(item => item.Type == "message").Select(item => item.Number).Where(id => id > 0).Distinct().ToArray();
             async Task<JsonObject> Boundary(bool bottom)
             {
                 if (bottom)
@@ -632,7 +651,7 @@ public sealed partial class MainWindow
             while (chatMore)
             {
                 var beforeIds = MessageIds(); var beforePages = chatPages; var beforeViews = viewEvents; var beforeWheels = wheelEvents;
-                expectedAnchorPage = beforePages; expectedReadingAnchor = null;
+                expectedAnchorPage = beforePages; expectedReadingAnchor = null; insertionObserved = false;
                 var alreadyAtTop = chatScroll.VerticalOffset <= 1;
                 if (alreadyAtTop)
                 {
@@ -640,6 +659,19 @@ public sealed partial class MainWindow
                     // position event. Exercise the real user's upward wheel.
                     await CaptureHover(chatScroll);
                     SendCaptureMouse(new CaptureMouseInput { Data = 120, Flags = 0x0800 });
+                }
+                else if (pages.Count == 0)
+                {
+                    // Messages arrive while the person scrolls. The first jump
+                    // is asked for in the middle of a redraw, before the view
+                    // moves: the redraw must not take it back.
+                    var jumped = false;
+                    void Jump() { if (!jumped) { jumped = true; chatScroll.ChangeView(null, 0, null, true); } }
+                    stream.ItemsReplacing += Jump;
+                    try { await DrawConversationAsync(); }
+                    finally { stream.ItemsReplacing -= Jump; }
+                    record["jump_during_redraw"] = jumped;
+                    Jump();
                 }
                 else chatScroll.ChangeView(null, 0, null, true);
                 await Until(() => chatPages > beforePages && !loadingOlder,
@@ -660,7 +692,7 @@ public sealed partial class MainWindow
                     observedAnchorCases++;
                     anchorObservation = new JsonObject { ["observed"] = true, ["key"] = expectedAnchor.Key,
                         ["before_viewport_top"] = expectedAnchor.ViewportTop, ["after_viewport_top"] = restoredAnchor.ViewportTop,
-                        ["source"] = "Actual old message during scroll or immediately before ItemsSource replacement" };
+                        ["source"] = "First message drawn in the view right before the older page went in" };
                 }
                 else anchorObservation = new JsonObject { ["observed"] = false,
                     ["reason"] = "No drawn message intersected the viewport before replacement; placeholders are not reading anchors" };
@@ -742,20 +774,40 @@ public sealed partial class MainWindow
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAncestor")]
     private static extern nint HistoryGetAncestor(nint window, uint flags);
 
-    // Until the monitor has its data and every item of its latest draw is built.
-    private async Task WaitForMonitorDrawn()
+    // The monitor and the research workbench open first and are filled over some frames once their data arrives.
+    private bool MonitorDrawn => monitorData["agents"] != null && monitorLists is { Drawn: true } lists && lists.Count(0) > 0;
+    // An organization without a research project only has a line that says so: the random clicks open the workbench there too.
+    private bool ResearchDrawn => researchLatest.Length > 0 && researchLists is { Drawn: true };
+    private static async Task WaitUntilDrawn(string dialog, Func<bool> drawn)
     {
         var waited = Stopwatch.StartNew();
-        while (!(monitorData["agents"] != null && monitorDrawn == monitorDraw && monitorShown.Count > 0))
+        while (!drawn())
         {
-            if (waited.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("The monitor did not finish drawing its data");
+            if (waited.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("The dialog did not finish drawing its data: " + dialog);
+            await Task.Delay(20);
+        }
+    }
+
+    // The largest text of the overview in the right panel is the name of the organization it shows. The panel is drawn
+    // after the chat; one drawn for the organization before, or not at all, is what a click in between left there.
+    private async Task<double> WaitForOverviewOf(string organization)
+    {
+        var name = orgs.First(item => item.Text("id") == organization).Text("name");
+        if (!panelOpen) await TogglePanel(); // opening a chat closes it in a narrow window
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            var shown = PerformanceElements(detail).OfType<TextBlock>().MaxBy(text => text.FontSize)?.Text ?? "";
+            if (shown == name) return waited.Elapsed.TotalMilliseconds;
+            if (waited.Elapsed > TimeSpan.FromSeconds(3))
+                throw new TimeoutException("The right panel shows '" + shown + "' after a member of " + organization + " was opened, not '" + name + "'");
             await Task.Delay(20);
         }
     }
 
     private async Task RunPerformanceScenario()
     {
-        var actions = new List<JsonObject>(); var errors = new List<string>();
+        var actions = new List<string>(); var errors = new List<string>();
         // The toolbar's template clip must not move into its commands (see NativeToolbar): a delta cut the top of
         // every command and count badge at every scale.
         if (Math.Abs(toolbar.TemplateSettings.CompactVerticalDelta) > .5)
@@ -795,6 +847,12 @@ public sealed partial class MainWindow
                     if (MeasuresChatOpening) await ExerciseOpenChat(step, record);
                     else await Select(step.Text("org"), step.Text("member"));
                     break;
+                case "quick-member":
+                    // A person who knows whom to write to opens the organization and clicks the member at once.
+                    await SetPane("overview");
+                    await Select(step.Text("org")); await Select(step.Text("org"), step.Text("member"));
+                    record["panel_ms"] = Math.Round(await WaitForOverviewOf(step.Text("org")));
+                    break;
                 case "idle": await ExerciseIdle(step, record); break;
                 case "pane": await SetPane(step.Text("pane")); break;
                 case "resize":
@@ -812,7 +870,7 @@ public sealed partial class MainWindow
                 case "dialog":
                     var dialog = step.Text("name") switch { "settings" => Settings(), "about" => SettingsScreen("about"),
                         "neworg" => CreateOrg(), "member" => AddMember(), "tasks" => Details("tasks"),
-                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(), "monitor" => OpenMonitor(), "research" => OpenResearch(),
+                        "protocols" => Details("protocols"), "overview" => OpenOrgOverview(), "monitor" => OpenMonitor(), "research" => OpenResearch(), "chart" => ShowChart(),
                         _ => throw new InvalidOperationException("Unknown dialog") };
                     // Preparation can include several HTTP requests. Waiting on
                     // the dialog task before it has opened instead waits for a
@@ -827,20 +885,36 @@ public sealed partial class MainWindow
                         throw new TimeoutException("Production dialog did not reach Opened: " + step.Text("name"));
                     }
                     var presented = openedDialog;
+                    TrackShown(step.Text("name"), presented);
                     await WaitForMarkdown();
                     if (step.Text("name") is "settings" or "about")
                         record["navigation_text_ready"] = await WaitForSettingsNavigationDraw(presented);
                     if (step.Text("name") == "monitor")
                     {
-                        // The live part draws its rows a few per turn once the data arrives, and again after each 5 s
-                        // read: stay for one read so that the stall watchdog sees a refresh too (2026-12-13: a monitor
-                        // with 642 sessions, all drawn again every 5 s, kept the window from answering).
-                        await WaitForMonitorDrawn();
+                        // It is read again every 5 s: stay for one read so that the stall watchdog sees a refresh too
+                        // (2026-12-13: a monitor with 642 sessions, all drawn again every 5 s, kept the window from
+                        // answering).
+                        await WaitUntilDrawn("monitor", () => MonitorDrawn);
                         await Task.Delay(TimeSpan.FromSeconds(6));
-                        await WaitForMonitorDrawn();
-                        record["monitor_items"] = monitorShown.Count;
+                        await WaitUntilDrawn("monitor", () => MonitorDrawn);
+                        record["monitor_items"] = monitorLists?.Count(0) ?? 0;
                         record["monitor_others"] = monitorData.Rows("others").Count;
                         record["monitor_others_hidden"] = (int)Num(monitorData["others_hidden"], "count");
+                    }
+                    if (step.Text("name") == "research")
+                    {
+                        // Until 2026-12-20 the scenario closed the workbench before its results had come.
+                        await WaitUntilDrawn("research", () => ResearchDrawn);
+                        record["research_items"] = researchLists?.Count(0) ?? 0;
+                    }
+                    if (step.Text("name") == "chart")
+                    {
+                        // The chart lays itself out for the window (2026-12-14: fit one screen, else grow downwards)
+                        // and draws every organization as a card once its viewport has a size.
+                        var drawing = Stopwatch.StartNew(); // ShowChart set chartCardsDrawn to 0 before it drew
+                        while (chartCardsDrawn == 0 && drawing.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(20);
+                        await Task.Delay(TimeSpan.FromSeconds(1));
+                        record["chart_cards"] = chartCardsDrawn; record["chart_scale"] = Math.Round(chartViewScale, 3);
                     }
                     await PerformanceYield(); presented.Hide();
                     await dialog.WaitAsync(TimeSpan.FromSeconds(10)); break;
@@ -859,12 +933,19 @@ public sealed partial class MainWindow
                 var button = targetIndex == 0 ? (Button)navigationButtons.Children[1]
                     : targetIndex < 4 ? (Button)((AppBarElementContainer)toolbar.PrimaryCommands[targetIndex + 2]).Content
                     : nativeMenus[targetIndex - 4].Anchor;
-                var clicks = 0;
-                RoutedEventHandler clicked = (_, _) => clicks++;
+                var clicks = 0; var sinceClick = Stopwatch.StartNew();
+                RoutedEventHandler clicked = (_, _) => { if (clicks++ == 0) record["click_handled_ms"] = Math.Round(sinceClick.Elapsed.TotalMilliseconds, 1); };
                 capturePointerReceipts.Clear(); button.Click += clicked;
                 try
                 {
                     await CaptureClick(button); await PerformanceYield();
+                    // The press and the release can both wait behind a layout,
+                    // and after it the thread's own queue goes first: two clicks
+                    // were called lost 5 and 11 ms after an 80 ms layout they
+                    // had arrived during (runs 49315904944 and 50703938027).
+                    // Allow the second a chat's click has. One that never
+                    // comes still fails.
+                    while (clicks == 0 && sinceClick.ElapsedMilliseconds < 1000) await PerformanceYield();
                     while (Volatile.Read(ref performanceCommands) > 0) await Task.Delay(20);
                     if (clicks == 0)
                     {
@@ -902,11 +983,13 @@ public sealed partial class MainWindow
                 record["elapsed_ms"] = clock.Elapsed.TotalMilliseconds;
                 record["finished_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 record["realized_chat_rows"] = stream.Realized;
-                actions.Add(record);
                 // Preserve completed and failed action evidence even if the
-                // external watchdog stops a later action in this phase.
-                await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.json"),
-                    JsonSerializer.Serialize(new { phase, actions, errors, random_seconds = randomSeconds, random_actions = randomActions }));
+                // external watchdog stops a later action in this phase. One line
+                // for each, kept as text: writing them all again after every
+                // action (1.2 MB after 269 switches) and keeping them as objects
+                // put the scenario's own growth on the heap it measures.
+                var line = record.ToJsonString(); actions.Add(line);
+                await System.IO.File.AppendAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-actions.jsonl"), line + "\n");
             }
         }
         try
@@ -930,6 +1013,11 @@ public sealed partial class MainWindow
                 try { await ProbeNativeLeaks(); }
                 catch (Exception failure) { PerformanceTrace.Note("leak.probe.error", failure.ToString()); }
             }
+            if (phase == "workflows")
+            {
+                var kept = await ClosedDialogsKept();
+                if (kept.Length > 0) errors.Add("Closed dialogs stay in memory: " + string.Join(", ", kept));
+            }
             if (phase.Length == 0 || phase == "monkey")
             {
             var deck = performanceManifest.Rows("monkey");
@@ -948,7 +1036,8 @@ public sealed partial class MainWindow
             performanceCancellation!.Cancel();
             try { await performanceProbe!; } catch (OperationCanceledException) { }
             await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(PerformanceOutput, "performance-complete.json"),
-                JsonSerializer.Serialize(new { phase, actions, errors, max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
+                JsonSerializer.Serialize(new { phase, actions = actions.Select(line => JsonNode.Parse(line)), errors,
+                    max_ui_stall_ms = Interlocked.Read(ref performanceWorstTicks) * 1000d / Stopwatch.Frequency,
                     titlebar_layout_notifications = titlebarLayoutNotifications, titlebar_layout_measurements = titlebarLayoutMeasurements,
                     random_seconds = randomSeconds, random_actions = randomActions, seed = int.Parse(performanceManifest!.Text("seed")) }));
         }

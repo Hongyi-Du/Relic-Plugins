@@ -313,6 +313,30 @@ class SyntheticStore(unittest.TestCase):
         self.assertEqual(len(largest["protocols"]), 12)
 
 
+class CompleteFixture(unittest.TestCase):
+    def test_expected_chat_tails_count_everything_that_was_seeded(self):
+        # From 2026-12-13 the research project was written after the tails were measured, so every run of all phases
+        # failed open-every-chat and switch-chats on its organization's group chat, which the App drew correctly.
+        from app import views
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with patch.dict(os.environ, {
+                    "RELIC_HOME": str(folder / "relic"), "RELIC_LANG": "zh-CN",
+                    "CLAUDE_CONFIG_DIR": str(folder / "claude"), "CODEX_HOME": str(folder / "codex")}):
+                store, data = fixture.seed_all(folder)
+                stale = []
+                for org in data["orgs"]:
+                    for member in (None, *org["members"]):
+                        items = views.chat(store, org["id"], kind="private" if member else "group", member=member,
+                                           limit=1000, lang="zh-CN")["items"]
+                        shown = (items[-1]["id"], items[-1]["type"]) if items else (None, None)
+                        expected = ((org["latest_private_item_ids"][member], org["latest_private_item_kinds"][member])
+                                    if member else (org["latest_group_item_id"], org["latest_group_item_kind"]))
+                        if expected != shown:
+                            stale.append((org["id"], member, expected, shown))
+        self.assertEqual(stale, [])
+
+
 class IdleThreadObservation(unittest.TestCase):
     def snapshot(self, second, counters, describe_thread=None):
         native = Mock()
@@ -476,6 +500,20 @@ class IdleThreadObservation(unittest.TestCase):
         self.assertEqual(row["hwnd"], 777)
 
 
+class ActionLines(unittest.TestCase):
+    def test_actions_of_a_stopped_phase_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            driver.keep_actions(output, "monkey")  # nothing written yet
+            self.assertEqual(list(output.iterdir()), [])
+            (output / "performance-actions.jsonl").write_text(
+                '{"id": "monkey-0", "passed": true}\n{"id": "monkey-1", "passed": false, "error": "点不到"}\n{"id": "monk', encoding="utf-8")
+            driver.keep_actions(output, "monkey")
+            kept = json.loads((output / "performance-actions.json").read_text(encoding="utf-8"))
+        self.assertEqual([a["id"] for a in kept["actions"]], ["monkey-0", "monkey-1"])
+        self.assertEqual((kept["phase"], kept["errors"]), ("monkey", ["点不到"]))
+
+
 class WatchdogPolicy(unittest.TestCase):
     def sample(self, second, rss=100 * 1048576, threads=30):
         return {"elapsed_seconds": second, "rss_bytes": rss, "threads": threads,
@@ -499,6 +537,14 @@ class WatchdogPolicy(unittest.TestCase):
         errors = driver.resource_summary(rows)["errors"]
         self.assertTrue(any("RSS keeps climbing" in error for error in errors))
         self.assertTrue(any("thread count keeps climbing" in error for error in errors))
+
+    def test_memory_that_is_given_back_is_not_growth(self):
+        # the largest chat's whole history, loaded late in the second window and given back late in the third
+        rows = [self.sample(second, (300 + (150 if 100 <= second < 140 else 0) + (50 if second >= 140 else 0)) * 1048576)
+                for second in range(181)]
+        result = driver.resource_summary(rows)
+        self.assertEqual([w["rss_bytes"] // 1048576 for w in result["steady_windows"]], [300, 450, 450])
+        self.assertFalse(result["errors"])
 
     def test_absolute_limits_fail_before_steady_state(self):
         result = driver.resource_summary([self.sample(0, driver.RSS_LIMIT + 1, driver.THREAD_LIMIT + 1)])
@@ -555,11 +601,41 @@ class WatchdogPolicy(unittest.TestCase):
     def test_action_plan_exercises_every_org_member_and_large_history(self):
         orgs = [{"id": f"org{index}", "members": ["one", "two"], "group_messages": 5500 if index == 0 else 50,
                  "first_group_message_id": index * 6000 + 1} for index in range(13)]
-        plan = driver.action_plan({"orgs": orgs})
+        plan = driver.action_plan({"orgs": orgs, "research": {"org": "org0", "results": 240}})
         self.assertEqual(len({row["id"] for row in plan}), len(plan))
         self.assertEqual(sum(row["kind"] == "private" for row in plan), 26)
         self.assertEqual(sum(row["kind"] == "scroll-history" for row in plan), 1)
         self.assertEqual({row["name"] for row in plan if row["kind"] == "menu"}, {"file", "edit", "view", "help"})
+        self.assertEqual([row.get("orgs") for row in plan if row.get("name") == "chart"], [13])
+        self.assertEqual([row.get("results") for row in plan if row.get("name") == "research"], [100])
+        # Each opens another organization than the one before it, so a panel left behind shows.
+        self.assertEqual([(row["org"], row["member"]) for row in plan if row["kind"] == "quick-member"],
+                         [("org1", "one"), ("org2", "one"), ("org0", "one")])
+        self.assertEqual([row["org"] for row in plan if row["kind"] == "group"][-1], "org0")
+
+    def test_the_chart_has_to_draw_a_card_for_every_organization(self):
+        manifest = {"seconds": 180, "seed": 1729, "plan": [{"id": "chart", "kind": "dialog", "name": "chart", "orgs": 13}]}
+
+        def errors(cards):
+            receipt = {"actions": [{"id": "chart", "passed": True, "chart_cards": cards},
+                                   {"id": "monkey-0", "pointer_target": "sidebar", "click_events": 1},
+                                   {"id": "monkey-1", "pointer_target": "files", "click_events": 1}],
+                       "random_seconds": 180, "random_actions": 2, "seed": 1729}
+            return driver.coverage_errors(receipt, manifest)
+
+        self.assertEqual(errors(13), [])
+        self.assertTrue(any("did not draw its cards" in error for error in errors(12)))
+
+    def test_the_research_workbench_has_to_draw_its_results(self):
+        manifest = {"seconds": 180, "seed": 1729, "phase": "workflows",
+                    "plan": [{"id": "research", "kind": "dialog", "name": "research", "results": 100}]}
+
+        def errors(items):
+            receipt = {"actions": [{"id": "research", "passed": True, "research_items": items}], "seed": 1729}
+            return [error for error in driver.coverage_errors(receipt, manifest) if "workbench" in error]
+
+        self.assertEqual(errors(118), [])
+        self.assertTrue(errors(1))
 
 
 if __name__ == "__main__":

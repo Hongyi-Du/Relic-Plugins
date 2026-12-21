@@ -233,10 +233,16 @@ def action_plan(fixture):
     for name in ("file", "edit", "view", "help"):
         add("menu", name=name)
     add("group", org=fixture["orgs"][0]["id"])
-    for name in ("settings", "about", "neworg", "member", "tasks", "protocols", "overview", "monitor", "research"):
+    for name in ("settings", "about", "neworg", "member", "tasks", "protocols", "overview", "monitor"):
         add("dialog", name=name)
+    # The workbench lists the newest hundred results (app/research_views.py ITEM_ROWS).
+    add("dialog", name="research", results=min(100, (fixture.get("research") or {}).get("results", 0)))
+    add("dialog", name="chart", orgs=len(fixture["orgs"]))  # every organization of the fixture is a card
     for width, height in ((1440, 900), (1180, 800), (1024, 700), (960, 640), (1440, 900)):
         add("resize", width=width, height=height)
+    # Another organization and at once one of its members. The first is open since the dialogs, so it comes last.
+    for org in [*fixture["orgs"][1:3], fixture["orgs"][0]]:
+        add("quick-member", org=org["id"], member=org["members"][0])
     for org in fixture["orgs"]:
         if org["group_messages"] >= 1000:
             add("scroll-history", org=org["id"], first_message_id=org["first_group_message_id"])
@@ -259,6 +265,14 @@ def coverage_errors(receipt, manifest):
             # are left out by name, and every row the window lists was drawn.
             if int(observed.get("monitor_others_hidden") or 0) < 1 or int(observed.get("monitor_items") or 0) < 1:
                 errors.append(f"The monitor did not show the synthetic sessions: {observed}")
+        elif expected["kind"] == "dialog" and expected.get("name") == "research":
+            # Every result the server lists is a row of the workbench, below its members and above its other sections.
+            if int(observed.get("research_items") or 0) < int(expected.get("results") or 0):
+                errors.append(f"The research workbench did not draw its results: {observed}")
+        elif expected["kind"] == "dialog" and expected.get("name") == "chart":
+            # Every organization of the fixture is a card of the chart.
+            if int(observed.get("chart_cards") or 0) < int(expected.get("orgs") or 1):
+                errors.append(f"The organization chart did not draw its cards: {observed}")
     if manifest.get("phase", "monkey") == "monkey":
         if float(receipt.get("random_seconds") or 0) < manifest["seconds"]:
             errors.append("The seeded monkey phase did not run for the full requested duration")
@@ -293,6 +307,22 @@ def monkey_click_errors(receipt):
     return errors
 
 
+def keep_actions(output, phase):
+    """performance-actions.json from the lines the Windows App writes, one for each action it finished."""
+    lines = output / "performance-actions.jsonl"
+    if not lines.exists():
+        return
+    actions = []
+    for line in lines.read_text(encoding="utf-8").splitlines():
+        try:
+            actions.append(json.loads(line))
+        except ValueError:
+            break  # stopped while it wrote this one
+    (output / "performance-actions.json").write_text(json.dumps(
+        {"phase": phase, "actions": actions, "errors": [a["error"] for a in actions if a.get("error")]}, ensure_ascii=False), encoding="utf-8")
+    lines.unlink()
+
+
 def resource_summary(samples):
     if not samples:
         return {"errors": ["No native process resource observations"]}
@@ -307,16 +337,19 @@ def resource_summary(samples):
     windows = []
     if monkey:
         origin = monkey[0]["elapsed_seconds"]
-        # The first 60 monkey seconds permit caches to settle. Subsequent
-        # complete 30-second windows retain their raw median values.
+        # The first 60 monkey seconds permit caches to settle. Memory is judged by the lowest value of each complete
+        # 30-second window after them: loading a chat of 5,485 messages takes 100 to 200 MiB for some seconds and gives
+        # them back, and where that fell between two windows their medians read 303, 360 and 431 MiB (run 50699847536,
+        # 360 again in the half minute after). A leak raises the lowest value too.
         for offset in (60, 90, 120):
             chunk = [s for s in monkey if origin + offset <= s["elapsed_seconds"] < origin + offset + 30]
             if len(chunk) >= 25:
                 windows.append({"start_seconds": offset, "samples": len(chunk),
                                 "rss_bytes": statistics.median(s["rss_bytes"] for s in chunk),
+                                "rss_floor_bytes": min(s["rss_bytes"] for s in chunk),
                                 "threads": statistics.median(s["threads"] for s in chunk)})
     if len(windows) == 3:
-        if all(windows[i + 1]["rss_bytes"] - windows[i]["rss_bytes"] > 32 * 1024 * 1024 for i in (0, 1)):
+        if all(windows[i + 1]["rss_floor_bytes"] - windows[i]["rss_floor_bytes"] > 32 * 1024 * 1024 for i in (0, 1)):
             errors.append("Native RSS keeps climbing across three warmed 30-second windows")
         if all(windows[i + 1]["threads"] - windows[i]["threads"] >= 4 for i in (0, 1)):
             errors.append("Native thread count keeps climbing across three warmed 30-second windows")
@@ -553,6 +586,11 @@ def measure(exe, output, fixture, client, seconds, seed_value, mode, diagnostic=
                RELIC_VISUAL_STATE_DIR=str(state), CLAUDE_CONFIG_DIR=str(output / "claude"),
                CODEX_HOME=str(output / "codex"), RELIC_LANG="zh-CN", TZ="UTC")
     env.pop("RELIC_VISUAL_MANIFEST", None)
+    # .NET sizes its collection budget by the processor's cache, and the machines a job may get differ in it. On those with
+    # 260 MB of cache the 200 switches took 35 to 51 MB more memory with the budget .NET chose there; with the 16 MB it
+    # chooses on the usual ones, they take 10 to 19 MB on any of them (run 50725730277). Every run has those 16 MB,
+    # written in hexadecimal.
+    env.setdefault("DOTNET_GCgen0size", "1000000")
     errors, samples, windows, heartbeats = [], [], [], []
     idle_threads = []
     native_receipt = None
@@ -674,6 +712,7 @@ def measure(exe, output, fixture, client, seconds, seed_value, mode, diagnostic=
               "samples": samples, "heartbeats": heartbeats, "window_probes": windows,
               "diagnostic_stacks": stacks.summary(),
               "live_updates": read_json(fixture["live_report"])}
+    keep_actions(output, phase)
     action_evidence = native_receipt or read_json(output / "performance-actions.json") or {}
     completed_actions = action_evidence.get("actions", [])
     open_times = [a["open_ms"] for a in completed_actions if isinstance(a.get("open_ms"), (int, float))]

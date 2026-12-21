@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 from . import gui_receipt, runner
+from .desktop import WAITS_AFTER, waits_note
 from .gui_receipt import capture, marker, payload, receipt_matches
 
 
@@ -450,6 +451,69 @@ def live_session(carrier, expected, records=None):
     return None
 
 
+def _host(record):
+    """The Claude desktop app's own id of a live Desktop session's record ("local_..."), or None."""
+    if not isinstance(record, dict) or record.get("entrypoint") != "claude-desktop":
+        return None
+    host = record.get("hostSessionId")
+    return host if isinstance(host, str) and host.startswith("local_") else None
+
+
+def remember_hosts(store, records):
+    """Keep the app's own id of every live Desktop session in `records` that holds a Relic seat (Store.desktop_hosts),
+    so that one which stops running can still be started by it (relay_text). 2026-12-20: research-dev's session was
+    titled for the task it was started with, not '<organization> · <member>', and once it was not running no relay
+    could find it."""
+    pairs = [(record["sessionId"], _host(record)) for record in records
+             if _host(record) and isinstance(record.get("sessionId"), str)]
+    store.note_desktop_hosts([(sid, host) for sid, host in pairs if store.seats_of(sid, first=True)])
+
+
+def note_own_host(store, session_id):
+    """Keep the app's own id of the running Desktop session `session_id` from its registry record (the hook calls this
+    as a member's session starts a turn). Returns the id, or None when it is not a Desktop session."""
+    folder = sessions_dir()
+    if folder is None or not session_id:
+        return None
+    for path in folder.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("sessionId") == session_id:
+            host = _host(record)
+            if host:
+                store.note_desktop_hosts([(session_id, host)])
+            return host
+    return None
+
+
+# Claude Code's registry says "waiting" while a turn has stopped on something only the person can give in the app, with
+# what in waitingFor and since when in statusUpdatedAt (milliseconds). Measured 2026-12-21 on the Claude Code the desktop
+# app ships (2.1.353), run the way the app runs it: "permission prompt" for an approval, "input needed" for a question,
+# the time unchanged while it waits, and "busy" again as soon as it is answered.
+WAITS_FOR = {"permission prompt": "waitingOnApproval"}  # named like the Codex app's flags; anything else: an answer
+WAITS_POLL = 10  # seconds between looks at the session while a turn Relic started runs
+
+
+def in_turn(record):
+    """A turn is running in the session, or has stopped to wait for the person: a wake-up waits for its end and never
+    interjects."""
+    return record.get("status") in ("busy", "waiting")
+
+
+def busy_text(record, label, now=None):
+    """Why the session takes no prompt now; once its turn has waited for the person for WAITS_AFTER, also what for,
+    since when and in which session (desktop.WAITS), so that wake can tell them."""
+    text = "%s %s (a turn is running)" % (label, gui_receipt.DESKTOP_BUSY)
+    since = record.get("statusUpdatedAt")
+    if record.get("status") == "waiting" and isinstance(since, (int, float)):
+        if (time.time() if now is None else now) - since / 1000 >= WAITS_AFTER:
+            flag = WAITS_FOR.get(record.get("waitingFor"), "waitingOnUserInput")
+            text += waits_note([flag], since / 1000, record.get("name") or label)
+    return text
+
+
 def not_started(record):
     """A Desktop session's process that the app started as a spare and has not run a turn in yet (registry "spare",
     cleared at its first turn): it queues what reaches its inbox and starts no turn until the app drives one. Seen
@@ -532,9 +596,8 @@ def inbox_route(request, config, folder, writer=None):
                                              "spare); nothing was sent" % request.get("expected"))
         idle.absent = True  # its inbox would only queue the message: the app starts it first (relay_route)
         raise idle
-    if record.get("status") == "busy":
-        busy = TransportError("unavailable", "%s %s (a turn is running); nothing was sent" % (
-            request.get("expected"), gui_receipt.DESKTOP_BUSY))
+    if in_turn(record):
+        busy = TransportError("unavailable", busy_text(record, request.get("expected")) + "; nothing was sent")
         busy.busy = True  # wait for the session, never the CLI router
         raise busy
     send_user(record, payload(request), request.get("expected"), writer)
@@ -564,12 +627,24 @@ def send_user(record, content, label, writer=None):
 RELAY_WAIT = 600     # seconds for the seat's session to come up and end the turn that starts it
 RELAY_SETTLE = 8     # seconds it must stay idle before the wake-up goes in, so the start turn has really ended
 RELAY_POLL = 2
+RELAY_PATIENCE = 300  # seconds a wake-up waits for the preferred session to start it, before any idle one will do
 START_TEXT = ("[Relic auto-wake] Relic is starting this session to deliver a wake-up, which follows as soon as this "
               "turn ends. Do nothing in this turn: end it now with one word.")
 
 
-def relay_text(request):
-    """What the live Desktop session is asked to do: start the seat's session, found by its exact title."""
+def relay_text(request, desktop=None):
+    """What the live Desktop session is asked to do: start the seat's session, found by the app's own id for it when
+    Relic has seen it running (desktop: a session renamed after it took its seat keeps it), else by its exact title."""
+    if desktop:
+        return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session %s (its title in "
+                "Relic: \"%s\"), but the app has not started that session, so Relic cannot reach it, and only a Desktop "
+                "session can start it. Start it for Relic: send it the message between the lines below with "
+                "mcp__ccd_session_mgmt__send_message (session_id %s; or, without that tool, SendMessage with `to` set "
+                "to that id). If no session has that id, find the one session titled exactly \"%s\" with "
+                "mcp__ccd_session_mgmt__list_sessions (limit 200) and send it there instead.\n---\n%s\n---\nDo nothing "
+                "else for this request: Relic delivers the wake-up itself once the session is up. If neither finds "
+                "exactly one session, send nothing. End your turn with one short line saying what you did." % (
+                    desktop, request.get("expected"), desktop, request.get("expected"), START_TEXT))
     return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session titled exactly \"%s\", "
             "but the app has not started that session, so Relic cannot reach it, and only a Desktop session can start it. "
             "Start it for Relic: find the one session with exactly that title with "
@@ -580,13 +655,25 @@ def relay_text(request):
             "turn with one short line saying what you did." % (request.get("expected"), START_TEXT))
 
 
+def waited(store, request, now=None):
+    """Seconds since the first message this wake-up is for was written; 0 for a turn that no message started."""
+    from .store import epoch
+    ids = (runner.run_state(request["org_id"], request["member"]) or {}).get("wake_message_ids") or []
+    with store.db() as db:
+        first = epoch(db.execute("SELECT MIN(at) FROM messages WHERE org_id=? AND id IN (%s)" % ",".join("?" * len(ids)),
+                                 [request["org_id"], *ids]).fetchone()[0])
+    return max(0, (time.time() if now is None else now) - first) if first else 0
+
+
 def relay_session(store, request, records):
     """The live Claude Desktop session that starts the seat's session for Relic: one holding a Relic seat (never one of
     the person's own chats) and not the seat's own. The secretary-general's session whenever one is live (it
     coordinates Relic, and the person reads it; a department's or a member's own work session stays its own), else
     another session of the cabinet, else any member's; of that tier, the most recently active that is idle and owes no
-    Relic request its Stop. None when no such session is live; a busy TransportError when each one of that tier is in
-    a turn (the wake-up then waits, as for a busy seat)."""
+    Relic request its Stop. When each one of that tier is in a turn, the wake-up waits (a busy TransportError, as for a
+    busy seat), for RELAY_PATIENCE at most: then an idle session of the next tier does it. The start is one short turn,
+    and a long turn of the preferred session is no reason to leave a member asleep (2026-12-20: research-dev waited 40
+    minutes for the secretary-general's session beside two idle ones). None when no such session is live."""
     cabinet = store.cabinet()
     tiers = ([], [], [])
     for record in records:
@@ -599,12 +686,15 @@ def relay_session(store, request, records):
             continue
         in_cabinet = bool(cabinet) and any(org["id"] == cabinet["id"] for org, _, _ in seats)
         tiers[0 if in_cabinet and store.is_secretary_general(sid) else 1 if in_cabinet else 2].append(record)
-    pool = next((tier for tier in tiers if tier), [])
-    if not pool:
+    pools = [tier for tier in tiers if tier]
+    if not pools:
         return None
-    free = [record for record in pool if record.get("status") != "busy" and not hold(store, record["sessionId"])]
-    if free:
-        return max(free, key=lambda record: record.get("updatedAt") or 0)
+    if waited(store, request) < RELAY_PATIENCE:
+        pools = pools[:1]
+    for pool in pools:
+        free = [record for record in pool if not in_turn(record) and not hold(store, record["sessionId"])]
+        if free:
+            return max(free, key=lambda record: record.get("updatedAt") or 0)
     error = TransportError("unavailable", "the Desktop session that would start %s %s; nothing was sent" % (
         request.get("expected"), gui_receipt.DESKTOP_BUSY))
     error.busy = True
@@ -614,11 +704,18 @@ def relay_session(store, request, records):
 def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, clock=time.monotonic):
     """Have a live Desktop session start the seat's session (relay_session), then deliver the request into the seat's
     own inbox once that session is up and idle. Returns "sent", like inbox_route."""
-    relay = relay_session(store, request, live_records())
+    records = live_records()
+    try:
+        remember_hosts(store, records)
+    except Exception:  # keeping the ids is a courtesy for later relays; it never stops this one
+        pass
+    relay = relay_session(store, request, records)
     if relay is None:
         raise TransportError("unavailable", "no live Claude Desktop session of a member can start it")
-    send_user(relay, relay_text(request), relay.get("name") or relay.get("sessionId"), writer)
-    _write(folder / "relay.json", {"via": relay.get("sessionId"), "pid": relay["pid"], "at": time.time()})
+    desktop = store.desktop_host(request.get("carrier"))
+    send_user(relay, relay_text(request, desktop), relay.get("name") or relay.get("sessionId"), writer)
+    _write(folder / "relay.json", {"via": relay.get("sessionId"), "pid": relay["pid"], "at": time.time(),
+                                   "desktop_id": desktop})
     try:
         with store.db() as db:
             store._event(db, request["org_id"], request["member"], "member.desktop_relayed",
@@ -628,7 +725,7 @@ def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, c
     deadline, idle_since, record = clock() + RELAY_WAIT, None, None
     while True:
         record = live_session(request.get("carrier"), request.get("expected"))
-        if record is None or record.get("status") == "busy" or not_started(record):
+        if record is None or in_turn(record) or not_started(record):
             idle_since = None
         elif idle_since is None:
             idle_since = clock()
@@ -723,6 +820,22 @@ def _expire(store, carrier, now):
             pass
 
 
+def tell_waiting(store, request, told=None):
+    """Tell the person when the turn that took this request has stopped to wait for them. Only the runner that follows
+    the turn can: the seat's next wake-up waits for this one (hold) and never looks at the session. Returns what they
+    were told, to pass in at the next look: the same wait is not told twice."""
+    try:
+        record = live_session(request["carrier"], request["expected"])
+        text = busy_text(record, request["expected"]) if record is not None else ""
+        if text != told and record is not None and record.get("status") == "waiting":
+            from . import wake
+            if wake.tell_waits(store, request["org_id"], request["member"], text):
+                return text
+    except Exception:  # as in wake.tell_waits: the wait for the turn goes on
+        pass
+    return told
+
+
 def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, timeout=3600, sleep=time.sleep, clock=time.monotonic):
     seat = org["members"][member]
     carrier = seat.get("carrier")
@@ -756,7 +869,7 @@ def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, t
         raise TransportError("unknown", "router failed; inspect local delivery proof before retrying", True) from None
     if outcome in ("refused", "unavailable"):
         raise TransportError(outcome, "native target/capability absent or send refused; no CLI reviewer fallback")
-    deadline = clock() + timeout
+    deadline, looked, told = clock() + timeout, clock(), None
     while True:
         receipt = _read(folder / "receipt.json")
         if receipt_matches(receipt, request):
@@ -765,6 +878,8 @@ def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, t
             return carrier, "", False, None  # the session took the request and ended its turn; no reply to quote
         if clock() >= deadline:
             raise TransportError(outcome, "no matching GUI Stop receipt; not complete and not sent again (nonce %s)" % request["nonce"], True)
+        if clock() - looked >= WAITS_POLL:
+            looked, told = clock(), tell_waiting(store, request, told)
         sleep(1)
 
 

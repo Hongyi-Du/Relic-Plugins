@@ -50,7 +50,9 @@ public sealed partial class MainWindow
         var t = Text(value, size); t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTipService.SetToolTip(t, value); return t;
     }
-    private TextBlock Heading(string value, double size = 14) { var t = Text(value, size); t.FontWeight = FontWeights.SemiBold; return t; }
+    private TextBlock Heading(string value, double size = 14) { var t = Text(value, size); t.FontWeight = WeightOf(value, 600); return t; }
+    // What to ask XAML for so that this text is drawn at this weight as in the reference (see TextWeight).
+    private static Windows.UI.Text.FontWeight WeightOf(string text, ushort weight) => new() { Weight = TextWeight.Drawn(text, weight) };
     private FrameworkElement Glyph(string glyph, double size = 16)
     {
         var name = glyph switch
@@ -167,7 +169,7 @@ public sealed partial class MainWindow
             var foreground = selected ? Ink : Paint("5A5853", "B8B5AE");
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
             var glyph = (ReferenceVectorIcon)ReferenceIcon(iconName, 15); glyph.Foreground = foreground; row.Children.Add(glyph);
-            row.Children.Add(new TextBlock { Text = T(key), FontSize = 12.5, Foreground = foreground, FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
+            row.Children.Add(new TextBlock { Text = T(key), FontSize = 12.5, Foreground = foreground, FontWeight = WeightOf(T(key), (ushort)(selected ? 600 : 400)),
                 LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center });
             if (id == "thread")
             {

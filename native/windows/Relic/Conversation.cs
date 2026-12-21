@@ -49,15 +49,7 @@ public sealed partial class MainWindow
     private int chatPages = 1;
     private int latestRequest;
     private readonly Dictionary<string, FrameworkElement> plainTargets = new();
-    private Dictionary<string, string> messagePresentationIdentities = new(StringComparer.Ordinal);
     private string memberPresentationIdentity = "";
-    private static Dictionary<string, string> MessagePresentationIdentities(JsonArray rows)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var row in rows)
-            if (row.Text("id") is { Length: > 0 } id) result[id] = row!.ToJsonString();
-        return result;
-    }
     private readonly DispatcherTimer plainTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly HashSet<ComposerInput> composing = new();
     private readonly Grid emptyConversation = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(30), Margin = new Thickness(20, 8, 20, 0), VerticalAlignment = VerticalAlignment.Top };
@@ -455,7 +447,7 @@ public sealed partial class MainWindow
                     Display("human"), T("msg.auto_woken"), T("msg.seat_briefing"), T("msg.parent_session"), T("msg.task_from"));
                 var input = new ConversationPresentationInput(selectedOrg, selectedMember, sourceMessages, sourceSnapshot,
                     sourceTranscript, sourceLive, labels, ViewToday, plainMode,
-                    plainOne.ToHashSet(), new Dictionary<string, string>(plain), plainFailed.ToHashSet(), messagePresentationIdentities);
+                    plainOne.ToHashSet(), new Dictionary<string, string>(plain), plainFailed.ToHashSet());
                 await conversationPreparationGate.WaitAsync(cancellation.Token);
                 try
                 {
@@ -649,7 +641,11 @@ public sealed partial class MainWindow
         if (member.Length > 0 && hasLiveRows) stream.Children.Add(() => { var live = new StackPanel(); DrawLive(live); return live; }, key: "live");
         stream.Commit();
         if (atBottom) ScrollToLatest();
-        else if (readingAnchor != null)
+        // A new message at the end leaves every row above it where it is, and
+        // the view with them. Putting the message being read back all the same
+        // undid a scroll that had begun but not yet moved the view: a jump to
+        // the top went back, and no older page came (run 50734372419).
+        else if (readingAnchor != null && stream.MovedByCommit(readingAnchor.Key))
             _ = stream.RestoreReadingAnchorAsync(readingAnchor, chatScroll,
                 () => !closing && !keepLatest && readingRequest == latestRequest && org == readingOrg && member == readingMember,
                 ConversationContentReady);
@@ -696,16 +692,14 @@ public sealed partial class MainWindow
         try
         {
         var selectedOrg = org; var selectedMember = member;
-        // The message being read is taken when the page is asked for, or else
-        // at the next settled scroll before the page arrives (see the view
-        // handler) or right before it goes in: right after a jump to the top
-        // the rows there are not placed yet. Reading it at other moments (once
-        // after the merge) took the same 2009 px message 549 px from where it
-        // had been when the person reached the top.
+        // The message being read is taken right before the page goes in (see
+        // CaptureReadingAnchor below). This one, and the one at the next
+        // settled scroll (see the view handler), only stand in for it when no
+        // row is in its place at that moment.
         historyAnchor = stream.ReadVisibleAnchor(chatScroll); historyMerged = false;
         var requestedStart = chatScroll.VerticalOffset < 32;
         var request = latestRequest;
-        var before = messages.FirstOrDefault(m => long.TryParse(m.Text("id"), out _)).Text("id");
+        var before = messages.FirstOrDefault(item => item.Number > 0)?.Id ?? "";
         if (before.Length == 0) { chatMore = false; return; }
         var page = await api!.Get(PathFor("/chat?kind=" + (member.Length == 0 ? "group" : "private") + "&member=" + Client.Segment(member) + "&limit=" + chatLimit + "&before=" + Client.Segment(before)));
         if (org != selectedOrg || member != selectedMember) return;
@@ -714,25 +708,28 @@ public sealed partial class MainWindow
         // brought, and the refresh committing its own merge of the old list
         // dropped this page (a whole page vanished during the monkey run).
         // Merge again on top of whatever the list is now.
-        Task<(JsonArray Messages, Dictionary<string, string> Identities)> MergeOlder(JsonArray onto) => Task.Run(() =>
-        {
-            var merged = Transcript.MergeMessages(page.Rows("items"), onto);
-            return (Messages: merged, Identities: MessagePresentationIdentities(merged));
-        }, lifetime.Token);
+        Task<IReadOnlyList<ChatItem>> MergeOlder(IReadOnlyList<ChatItem> onto) =>
+            Task.Run(() => ChatItem.Merge(ChatItem.From(page.Rows("items"), onto), onto), lifetime.Token);
         var current = messages;
-        var prepared = await MergeOlder(current);
+        var merged = await MergeOlder(current);
         while (org == selectedOrg && member == selectedMember && !ReferenceEquals(messages, current))
-        { current = messages; prepared = await MergeOlder(current); }
+        { current = messages; merged = await MergeOlder(current); }
         if (org != selectedOrg || member != selectedMember) return;
-        olderHistory = true; messages = prepared.Messages; messagePresentationIdentities = prepared.Identities;
+        olderHistory = true; messages = merged;
         chatMore = page.Flag("more"); chatPages++; historyMerged = true;
-        // Keep the message the person was reading when the page was asked
-        // for, where it was then. Reading the anchor again at the commit took
-        // whichever row was first by then: once a row above the first one was
-        // still unbuilt at the start and grew 70 px before the commit, and the
-        // message that had been in view moved. The anchor is read again here
-        // only if none could be read before.
-        void CaptureReadingAnchor() => historyAnchor ??= stream.ReadVisibleAnchor(chatScroll);
+        // Keep the first message drawn in the view where it is right before
+        // the page goes in. Its place when the page was asked for was worked
+        // out from rows above it that had an estimated height until they were
+        // drawn; putting it back there moved everything the person saw by what
+        // the estimates were off (1.7 px in run 50699847536). Only the first
+        // commit with the page counts: after it the view shows other rows.
+        var inserted = false;
+        void CaptureReadingAnchor()
+        {
+            if (inserted) return;
+            inserted = true;
+            historyAnchor = stream.ReadVisibleAnchor(chatScroll, drawn: true) ?? stream.ReadVisibleAnchor(chatScroll) ?? historyAnchor;
+        }
         stream.ItemsReplacing += CaptureReadingAnchor;
         try { if (!await DrawConversationAsync()) return; }
         finally { stream.ItemsReplacing -= CaptureReadingAnchor; }
@@ -873,7 +870,7 @@ public sealed partial class MainWindow
                 faces.Children.Add(WrapReplyAvatar(replyLayout, Paint("FFFFFF", "1F1F1E")));
             }
             row.Children.Add(faces);
-            var count = Text(T("thread.replies", ("n", item["thread"].Text("count"))), 12.5); count.IsTextSelectionEnabled = false; count.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold; count.Foreground = Accent; row.Children.Add(count);
+            var count = Text(T("thread.replies", ("n", item["thread"].Text("count"))), 12.5); count.IsTextSelectionEnabled = false; count.FontWeight = WeightOf(count.Text, 600); count.Foreground = Accent; row.Children.Add(count);
             var lastReply = Quiet(T("thread.last_reply", ("when", ShortWhen(item["thread"].Text("last_at")))), 12.5); lastReply.IsTextSelectionEnabled = false; row.Children.Add(lastReply);
             var replies = QuietButton("", () => OpenThread(item.Text("id"))); replies.Content = row; replies.Padding = new Thickness(4, 3, 8, 3); replies.CornerRadius = new CornerRadius(8); after.Children.Add(replies);
             replyNameParts.Add(count.Text); replyNameParts.Add(lastReply.Text);
@@ -1004,7 +1001,7 @@ public sealed partial class MainWindow
         var icon = (ReferenceVectorIcon)ReferenceIcon("sparkle", 15); icon.Foreground = Paint("7058B8", "A894E0"); Add(icon, 0); Add(OverviewText(T("digest.title"), 13.5, weight: 700), 1);
         if (hasDigest)
         {
-            var newer = messages.Count(x => long.TryParse(x.Text("id"), out var id) && id > (long.TryParse(digest.Text("last_id"), out var last) ? last : 0));
+            var last = long.TryParse(digest.Text("last_id"), out var id) ? id : 0; var newer = messages.Count(item => item.Number > last);
             Add(OverviewText(T(newer > 0 ? "digest.read_newer" : "digest.read", ("n", digest.Text("count")), ("when", Ago(digest.Text("at"))), ("newer", newer)), 12.5, true), 2);
         }
         Button Ghost(string label, Func<Task> action)

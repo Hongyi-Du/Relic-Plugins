@@ -39,6 +39,12 @@ def turn(tid, status, reply="", person=False):
     return {"id": tid, "status": status, "error": None, "items": items}
 
 
+def waiting(since, turns=()):
+    """The chat while its turn waits for an approval, as read_thread shows it (chief's chat, 2026-11-18)."""
+    return {"thread": {"id": THREAD, "title": "Lab · cody", "updatedAt": since,
+                       "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}}, "turns": list(turns)}
+
+
 class FakeApp:
     """read() answers from a script of read_thread results; send() records the prompt."""
 
@@ -114,6 +120,24 @@ class RunTurn(unittest.TestCase):
         self.assertEqual(desktop.WAITS.search(text).groups(),
                          ("waitingOnApproval", "2026-11-17T22:08:15Z", "Chief 'secretary' office"))
         self.assertEqual(app.sent, [])
+
+    def test_a_wait_in_a_turn_relic_started_is_told_once_when_it_lasts(self):
+        mine = [turn("t2", "inProgress")]
+        running, done = thread("active", mine), thread("idle", [turn("t2", "completed", "done")])
+        looks = desktop.WAITS_AFTER // 5 + 1  # a look every 5 seconds until the wait is old enough
+        told = []
+
+        def tell(text):
+            told.append(desktop.WAITS.search(text).group(2))
+            return len(told) > 1  # the store could not be written the first time
+
+        app = FakeApp([thread("idle"), running]
+                      + [waiting(1, mine)] * (looks - 1) + [running]  # answered in time: the person hears nothing
+                      + [waiting(2, mine)] * (looks + 9) + [running]
+                      + [waiting(3, mine)] * (looks + 9) + [done])
+        self.assertEqual(self.run_turn(app, waits=tell), ("done", False))
+        self.assertEqual(told, ["1970-01-01T00:00:02Z"] * 2 + ["1970-01-01T00:00:03Z"])
+        self.assertEqual(len(app.sent), 1)
 
     def test_failed_turn_is_reported_as_failed(self):
         app = FakeApp([thread("idle"), thread("idle", [turn("t2", "failed")])])
@@ -313,6 +337,26 @@ class Route(unittest.TestCase):
             raise AssertionError("an app-server must not be started for a chat the app has open")
         session, reply, failed, _ = self.run_codex(FakeApp([thread("idle")]), server=no_server)
         self.assertEqual((session, reply, failed), ("codex:" + THREAD, "done in the app", False))
+
+    def test_the_person_hears_that_a_turn_relic_started_waits_for_them(self):
+        """Nobody else would say it: the seat's next wake-up waits for this turn and never looks at the chat."""
+        stopped = waiting(1794953295, [turn("t2", "inProgress")])
+        app = FakeApp([thread("idle")] * 2 + [stopped] * 30 + [thread("idle", [turn("t2", "completed", "done")])])
+        clock, follow = Clock(), desktop.run_turn
+        with mock.patch.object(runner, "find_codex", return_value="codex"), \
+                mock.patch.object(desktop, "run_turn", lambda *a, **kw: follow(*a, sleep=clock.sleep, clock=clock, **kw)):
+            answer = relic_run.run_codex(self.store, self.org, "cody", self.config, "[Relic auto-wake] read your inbox",
+                                         False, self.tmp.name, connect=lambda: app)
+        self.assertEqual(answer, ("codex:" + THREAD, "done", False, None))
+
+        def told():
+            return [m["body"] for m in self.store.history(self.oid) if m["to"] == ["human"]]
+
+        self.assertEqual(len(told()), 1)
+        self.assertIn("Lab · cody", told()[0])
+        # a wake-up that meets the same wait later does not say it again
+        self.assertTrue(wake.tell_waits(self.store, self.oid, "cody", desktop.busy_error(stopped)))
+        self.assertEqual(len(told()), 1)
 
     def test_macos_gui_never_starts_or_resumes_a_cli_writer(self):
         for new in (False, True):

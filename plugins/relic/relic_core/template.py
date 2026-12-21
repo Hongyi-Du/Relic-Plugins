@@ -363,6 +363,7 @@ def preview(path, answers=None, lang="zh-CN"):
 
 def import_template(store, path, answers, lang="zh-CN", by=HUMAN, trust_verifiers=False):
     """Create a new organization from a template with the person's answers. Returns what was created."""
+    alpha.require_writable()
     manifest, files = load(path)
     problems, _ = validate(manifest, files)
     if problems:

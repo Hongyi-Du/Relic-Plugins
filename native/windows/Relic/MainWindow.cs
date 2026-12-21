@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private readonly Words words = new();
     private Client? api;
-    private JsonArray orgs = new(), messages = new();
+    private JsonArray orgs = new();
+    private IReadOnlyList<ChatItem> messages = [];
     private readonly CopyInbox copyInbox = new();
     private JsonArray copies => copyInbox.Items;
     private JsonNode snap = new JsonObject(), preferences = new JsonObject();
@@ -305,10 +306,10 @@ public sealed partial class MainWindow : Window
         if (refreshing) { ScheduleSidebar(); return; }
         var fresh = (await api.Get("/api/orgs")).Rows();
         if (closing) return;
-        var current = orgs;
+        var current = comparedOrgs;
         if (await Task.Run(() => JsonNode.DeepEquals(current, fresh), lifetime.Token)) return;
-        if (refreshing || !ReferenceEquals(orgs, current)) { ScheduleSidebar(); return; }
-        orgs = fresh;
+        if (refreshing || !ReferenceEquals(comparedOrgs, current)) { ScheduleSidebar(); return; }
+        orgs = comparedOrgs = fresh;
         using (PerformanceTrace.Measure("DrawSide")) DrawSide();
     }
     // What a message row shows of the members: who they are and how they look, never what they are doing now. A
@@ -334,7 +335,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var selectedOrg = org; var selectedMember = member;
-            var oldOrgs = orgs; var oldSnap = snap; var oldMessages = messages;
+            var oldOrgs = comparedOrgs; var oldSnap = comparedSnap; var oldMessages = messages;
             var oldConversation = conversation; var oldLive = liveData; var oldThread = threadData;
             // These reads have no dependency on one another. Keep one bounded
             // refresh in flight, but do not serialize its HTTP round trips.
@@ -436,13 +437,19 @@ public sealed partial class MainWindow : Window
                 // reading at the top vanished, then came back above the next page.
                 var keepShown = olderHistory || (loadingOlder || !keepLatest)
                     && ReachesShown(loadedMessages, chat.Rows("items"), chat.Flag("more"));
-                var mergedMessages = keepShown ? await Task.Run(() => Transcript.MergeMessages(loadedMessages, chat.Rows("items")), lifetime.Token) : chat.Rows("items");
+                IReadOnlyList<ChatItem> Taken(IReadOnlyList<ChatItem> shown)
+                {
+                    var read = ChatItem.From(chat.Rows("items"), shown);
+                    return keepShown ? ChatItem.Merge(shown, read) : read;
+                }
+                // A chat that opens shows nothing yet, so there is nothing to compare: its click does not wait for a worker.
+                var mergedMessages = loadedMessages.Count == 0 ? Taken(loadedMessages) : await Task.Run(() => Taken(loadedMessages), lifetime.Token);
                 // An older page can arrive while the merge runs on a worker;
                 // committing the merge of the list as it was dropped that page.
                 while (org == selectedOrg && member == selectedMember && !ReferenceEquals(messages, loadedMessages))
                 {
                     loadedMessages = messages;
-                    mergedMessages = keepShown ? await Task.Run(() => Transcript.MergeMessages(loadedMessages, chat.Rows("items")), lifetime.Token) : chat.Rows("items");
+                    mergedMessages = await Task.Run(() => Taken(loadedMessages), lifetime.Token);
                 }
                 if (org != selectedOrg || member != selectedMember) { pending = true; return; }
                 messages = mergedMessages;
@@ -482,17 +489,16 @@ public sealed partial class MainWindow : Window
                 // names, avatars and header state), not other organizations'
                 // summaries. Keep those independent sidebar updates out of it.
                 var snapshotChanged = !JsonNode.DeepEquals(oldSnap, nextSnap);
-                var chatChanged = snapshotChanged || !JsonNode.DeepEquals(oldMessages, nextMessages)
+                var chatChanged = snapshotChanged || !ChatItem.Same(oldMessages, nextMessages)
                     || !JsonNode.DeepEquals(oldConversation, nextConversation) || !JsonNode.DeepEquals(oldLive, nextLive);
                 return (
                     Side: !JsonNode.DeepEquals(oldOrgs, nextOrgs) || snapshotChanged,
                     Chat: chatChanged,
                     Detail: snapshotChanged || !JsonNode.DeepEquals(oldThread, nextThread),
-                    Identities: chatChanged ? MessagePresentationIdentities(nextMessages) : null,
                     MemberIdentity: snapshotChanged ? MemberPresentationIdentity(nextSnap) : null);
             }, lifetime.Token);
             if (org != selectedOrg || member != selectedMember) { pending = true; return; }
-            if (changes.Identities != null) messagePresentationIdentities = changes.Identities;
+            comparedOrgs = nextOrgs; comparedSnap = nextSnap;
             if (changes.MemberIdentity != null) memberPresentationIdentity = changes.MemberIdentity;
             var viewChanged = renderedView != org + "/" + member;
             var organizationChanged = !renderedView.StartsWith(org + "/", StringComparison.Ordinal);
@@ -509,39 +515,55 @@ public sealed partial class MainWindow : Window
             { if (timed) PerformanceTrace.Count("refresh.draw_superseded", 1); pending = true; return; }
             // Overview is organization data. A private-chat selection changes
             // its sidebar highlight, not its member/task/protocol controls.
-            var detailChanged = changes.Detail || organizationChanged || presentationChanged || (viewChanged && pane != "overview");
+            detailPending |= changes.Detail || organizationChanged || presentationChanged || (viewChanged && pane != "overview");
+            detailDataPending |= changes.Detail;
             renderedView = org + "/" + member;
             renderedPresentationVersion = currentPresentation;
             // The chat comes first. The inspector fills in once the chat has settled, apart from this refresh, so its
             // rows never sit in front of the chat the person asked for and the next click never waits for them.
-            if (detailChanged) _ = Run(() => DrawDetailAfterChat(selectedOrg, selectedMember, changes.Detail));
+            if (detailPending && detailWaiting != renderedView) _ = Run(() => DrawDetailAfterChat(selectedOrg, selectedMember));
         }
         finally { refreshing = false; completed.TrySetResult(); if (pending) Schedule(); MonitorTick(); }
     }
+    // What the last refresh compared that went on to draw. A click makes a refresh stale after it has read new data and
+    // before it draws them; compared with those data the next refresh found nothing new and left the old on the screen.
+    private JsonArray comparedOrgs = new();
+    private JsonNode comparedSnap = new JsonObject();
+    // The right panel waits for the chat, and a click meanwhile drops that drawing. What it still has to show stays
+    // noted until it is drawn, and the refresh of the click asks for it again. An organization whose member was clicked
+    // before the panel was drawn kept an empty panel, or the one of the organization before.
+    private bool detailPending, detailDataPending;
+    private string detailWaiting = ""; // the chat that the latest of these drawings waits for
     private int detailRequest;
-    private async Task DrawDetailAfterChat(string selectedOrg, string selectedMember, bool detailData)
+    private async Task DrawDetailAfterChat(string selectedOrg, string selectedMember)
     {
-        var request = ++detailRequest;
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        await YieldPresentation();  // at least one frame between the chat and the inspector
-        while (!closing && request == detailRequest && waited.Elapsed < TimeSpan.FromSeconds(1)
-            && !(ConversationContentReady() && (!keepLatest || stream.IsLastPositionSettled)))
-            await YieldPresentation();
-        // Let the ready chat present itself first. The inspector's text
-        // preparation began in the same turn the chat became ready, and the
-        // chat counted as still preparing past its one-second open.
-        if (ConversationContentReady()) { await YieldPresentation(); await YieldPresentation(); }
+        var request = ++detailRequest; detailWaiting = selectedOrg + "/" + selectedMember;
+        try
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            await YieldPresentation();  // at least one frame between the chat and the inspector
+            while (!closing && request == detailRequest && waited.Elapsed < TimeSpan.FromSeconds(1)
+                && !(ConversationContentReady() && (!keepLatest || stream.IsLastPositionSettled)))
+                await YieldPresentation();
+            // Let the ready chat present itself first. The inspector's text
+            // preparation began in the same turn the chat became ready, and the
+            // chat counted as still preparing past its one-second open.
+            if (ConversationContentReady()) { await YieldPresentation(); await YieldPresentation(); }
+        }
+        finally { if (request == detailRequest) detailWaiting = ""; }
         if (closing || request != detailRequest || org != selectedOrg || member != selectedMember) return;
+        var newData = detailDataPending;
+        detailPending = detailDataPending = false;
         using (PerformanceTrace.Measure("DrawDetail")) DrawDetail();
-        if (pane == "workspace" && detailData) await Workspace();
-        if (refreshChart != null && detailData) await refreshChart();
+        if (pane == "workspace" && newData) await Workspace();
+        if (refreshChart != null && newData) await refreshChart();
     }
     private async Task Select(string id, string who = "", bool fromHistory = false)
     {
         conversationPreparation?.Cancel();
         transientFlyout?.Hide();
         await StopVoice();
-        RememberChat(); var different = org != id; org = id; member = who; conversation = new JsonObject(); liveData = new JsonObject(); messages = new JsonArray();
+        RememberChat(); var different = org != id; org = id; member = who; conversation = new JsonObject(); liveData = new JsonObject(); messages = [];
         olderHistory = false; chatPages = 1;
         if (different) { digest = new JsonObject(); threadId = ""; if (pane == "thread") pane = previousPane; directory = ""; workspaceMember = ""; }
         RestoreChat(); if (!fromHistory) PushHistory();
@@ -629,11 +651,11 @@ public sealed partial class MainWindow : Window
     // Whether a chat's newest page still reaches back to the messages shown
     // (or holds the chat's start), so adding it to them leaves no gap. After a
     // long absence it may not; the page then replaces them, as when following.
-    private static bool ReachesShown(JsonArray shown, JsonArray newest, bool more)
+    private static bool ReachesShown(IReadOnlyList<ChatItem> shown, JsonArray newest, bool more)
     {
         long? shownNewest = null, pageOldest = null;
-        foreach (var row in shown)
-            if (long.TryParse(row.Text("id"), out var id) && (shownNewest == null || id > shownNewest)) shownNewest = id;
+        foreach (var item in shown)
+            if (item.Number > 0 && (shownNewest == null || item.Number > shownNewest)) shownNewest = item.Number;
         foreach (var row in newest)
             if (long.TryParse(row.Text("id"), out var id) && (pageOldest == null || id < pageOldest)) pageOldest = id;
         return !more || shownNewest == null || pageOldest == null || pageOldest <= shownNewest;
@@ -653,13 +675,16 @@ public sealed partial class MainWindow : Window
             default: DrawOverview(); break;
         }
     }
+    // How high the content of a dialog can be; what does not fit scrolls.
+    private double DialogContentHeight => Math.Max(320, root.ActualHeight - 180);
+
     private async Task Show(string title, UIElement content, double width = 720)
     {
         var dialog = new NativeContentDialog { XamlRoot = root.XamlRoot };
         var requested = content is FrameworkElement element && !double.IsNaN(element.Width) ? element.Width : width;
         var layout = new Grid { RowSpacing = 20, Width = Math.Min(requested, Math.Max(400, root.ActualWidth - 96)) }; layout.RowDefinitions.Add(new() { Height = GridLength.Auto }); layout.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         layout.Children.Add(TwoColumns(Heading(title, 18), IconButton("\uE711", "common.close", () => { dialog.Hide(); return Task.CompletedTask; })));
-        var scroll = Scroll(content); scroll.MaxHeight = Math.Max(320, root.ActualHeight - 180); Grid.SetRow(scroll, 1); layout.Children.Add(scroll); dialog.Content = layout;
+        var scroll = Scroll(content); scroll.MaxHeight = DialogContentHeight; Grid.SetRow(scroll, 1); layout.Children.Add(scroll); dialog.Content = layout;
         await Dialog(dialog);
     }
     private async Task Form(string title, StackPanel form, Func<Task> submit, string? submitText = null, double width = 520)

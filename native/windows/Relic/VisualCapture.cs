@@ -119,6 +119,8 @@ public sealed partial class MainWindow
                         case "member-card": case "member-card-rename": case "member-card-model": case "member-card-avatar-hover":
                             dialog = MemberCard(fixture.Text("member")); break;
                         case "member-edit": dialog = MemberDialog("host", fixture.Text("member")); break;
+                        case "member-edit-claude-desktop": dialog = MemberDialog("host", "designer"); break;
+                        case "member-edit-codex-desktop": dialog = MemberDialog("host", "reviewer"); break;
                         case "forward": dialog = Forward("advisor"); break;
                         case "secretary": dialog = SecretarySetup(); break;
                         case "tasks": dialog = Details("tasks"); break;
@@ -131,7 +133,7 @@ public sealed partial class MainWindow
                         case "quote": Quote(Display(fixture.Text("member")), fixture.Text("quote")); break;
                         case "mention": editor.Text = "@"; editor.SelectionStart = 1; MentionMenu(); break;
                         case "digest": digest = fixture["digest"]!.DeepClone(); digestOpen = true; DrawConversation(); break;
-                        case "plain": foreach (var item in messages) plain[PlainKey(item.Text("id"))] = fixture.Text("plain"); plainMode = true; DrawConversation(); plainTimer.Stop(); break;
+                        case "plain": foreach (var item in messages) plain[PlainKey(item.Id)] = fixture.Text("plain"); plainMode = true; DrawConversation(); plainTimer.Stop(); break;
                         case "quick-start": org = ""; orgs.Clear(); snap = new JsonObject(); DrawToolbar(); DrawSidebar(); DrawConversation(); DrawDetail(); break;
                         default: throw new InvalidOperationException("Unimplemented visual scene: " + scene);
                     }

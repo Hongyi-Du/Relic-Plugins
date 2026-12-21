@@ -155,7 +155,7 @@ public sealed partial class MainWindow
                     table.RowDefinitions.Add(new() { Height = GridLength.Auto });
                     for (var col = 0; col < rows[row].Count; col++)
                     {
-                        var label = Inline(rows[row][col], .93); label.FontWeight = row == 0 && block.TableHeading ? FontWeights.SemiBold : FontWeights.Normal;
+                        var label = Inline(rows[row][col], .93); label.FontWeight = WeightOf(rows[row][col].Text, (ushort)(row == 0 && block.TableHeading ? 600 : 400));
                         var cell = new Border { Padding = new Thickness(8, 3, 8, 3), BorderThickness = new Thickness(tableBorder), Margin = new Thickness(-tableBorder / 2), UseLayoutRounding = false,
                             BorderBrush = Paint("DEDBD4", "3A3936"), Child = label, Background = row == 0 && block.TableHeading ? OverviewAlpha(Ink, .04) : new SolidColorBrush(Colors.Transparent) };
                         Grid.SetRow(cell, row); Grid.SetColumn(cell, col); table.Children.Add(cell);
@@ -170,7 +170,8 @@ public sealed partial class MainWindow
                 var quote = OverviewText("", baseSize * .92, lineHeight: baseSize * .92 * lineRatio); quote.Foreground = Paint("5A5853", "B8B5AE");
                 if (block.Author.Length > 0)
                 {
-                    quote.Inlines.Add(new Run { Text = T("chat.quote_from", ("name", block.Author)), FontWeight = FontWeights.SemiBold, Foreground = Ink });
+                    var from = T("chat.quote_from", ("name", block.Author));
+                    quote.Inlines.Add(new Run { Text = from, FontWeight = WeightOf(from, 600), Foreground = Ink });
                     quote.Inlines.Add(new Run { Text = block.Source });
                 }
                 else quote.Text = block.Source;

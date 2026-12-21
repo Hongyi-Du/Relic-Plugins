@@ -34,6 +34,13 @@ For example, `inbox {"message_id": 3784, "org": "org_example"}` returns that mes
 addressed to the session's seat there. Without `org`, every held seat is eligible. Missing or unaddressed ids return
 an error. An empty inbox is not an empty task list: check `status`. Hook output is limited to 9500 characters;
 only whole delivered messages are marked read, and previews/omissions remain available through `inbox`.
+Unread messages get their room first (up to 4500 characters); the organization's context is then fitted into the
+rest, never cut at its end: what `status` shows anyway (documents, others' tasks, notes) goes first, then protocols
+shorten to their titles with `protocol op=list protocol_id=<P#>` for the full text, strong ones listed first.
+If Relic's own hook fails while checking a call that a strong protocol covers, the call is refused once with the
+error, and the same call made again within 10 minutes runs; a reply a rule on `Reply` judges is sent back once.
+Each failure is an event (`protocol.hook_failed`), announced in the group chat once a day, and logged in
+`<RELIC_HOME>/logs/hook-errors.log`.
 An explicit `org` that names a held seat selects that identity even above the main organization, including replies.
 Replies to cross-organization participants remain in that seat's thread and also reach those participants in their
 own organizations; omitting `to` includes them along with local thread participants.
@@ -64,7 +71,7 @@ A rule may name `Reply` instead of tools (`tools: ["Reply"]`, effect `check` or 
 {"effect":"deny","tools":["Edit","Write"],"path_glob":"src/api/*","except_roles":["api-owner"],"reason":"Coordinate API changes with its owner."}
 ```
 
-This is an optional example, not an installed default. Relic maps supported Codex shell calls to `Bash` and patches to `Edit`; every patch path is checked by its path selector. In a session the Relic App runs without Relic hooks, ACP tool calls are mapped the same way (shell commands to `Bash`; edits, deletions and moves to `Edit`; reads to `Read`; searches to `Grep`; fetches to `WebFetch`) and checked when the session asks for permission; an action the session takes without asking cannot be stopped. Hook coverage is host-dependent.
+This is an optional example, not an installed default. Relic maps supported Codex shell calls and Claude Code's `PowerShell` tool to `Bash` and patches to `Edit` (a rule may name them by those names too); every patch path is checked by its path selector. In a session the Relic App runs without Relic hooks, ACP tool calls are mapped the same way (shell commands to `Bash`; edits, deletions and moves to `Edit`; reads to `Read`; searches to `Grep`; fetches to `WebFetch`) and checked when the session asks for permission; an action the session takes without asking cannot be stopped. Hook coverage is host-dependent.
 
 ## Environment variables
 
