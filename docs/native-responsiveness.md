@@ -29,6 +29,12 @@ six phases: four measurement jobs plus the unchanged contracts job. Final
 acceptance requires that complete matrix on the final commit. No measurement
 threshold, deadline, receipt or success condition changes for focused runs.
 
+With `scale` left at 100, `large` runs at 100 percent and `person-shape` at 100
+and 150; 125 and 150 run every set at that one scale. After a change to the
+conversation list run `history` at 125 and at 150 too. A fault that lost the
+message being read came in three of four runs at 125 percent, but at 100 in one of
+a hundred (runs 50750636149 and 50755270501).
+
 ## Installed 1e1fc14 findings
 
 The sidebar's ItemClick handler wrongly required ClickedItem to be a
@@ -71,7 +77,7 @@ for each independent phase. This is an explicit failure, never a skipped pass.
 | `switch-chats` | One complete warm-up tour (`warmup: true`), then exactly 200 switches (`warmup: false`, `switch_index: 0..199`). Same real-click/content/one-second assertions. Heartbeats identify `switch:<index>` while each measured switch runs, so the external process monitor measures resource plateaus. |
 | `idle` | Wait for real conversation readiness, then set heartbeat action to `idle-measure` and leave it untouched for at least 12 seconds. Completion includes an action with `idle_seconds >= 10`. The external runner measures actual process CPU over a full ten seconds, not a self-reported percentage. |
 | `workflows` | Existing pane, resize, menu and dialog coverage, with group selections preserving the original context. Three `quick-member` actions open an organization and at once one of its members; the overview in the right panel must name that organization within three seconds. The monitor, the research workbench and the organization chart stay open until they have drawn the synthetic sessions, results and organizations; the monitor stays for one more of its 5 s reads. At the end full collections must free what every closed dialog showed (Windows). |
-| `history` | Existing production-input paging and actual first/last message checks. Original page sizes, reading-anchor checks and deadlines remain. The first jump to the top is asked for in the middle of a redraw (Windows): a message that arrives must not take a scroll back. |
+| `history` | Existing production-input paging and actual first/last message checks. Original page sizes, reading-anchor checks and deadlines remain. The first jump to the top is asked for in the middle of a redraw (Windows): a message that arrives must not take a scroll back. Before it, 15 fast notches of the wheel up through messages not drawn yet must move the text on the screen at least 80 percent as far as 15 single notches do, and never replace every message there (Windows). At the end, in a window made up to a third lower, the row below a long message must go to its place while the text of that message is drawn (Windows). |
 | `monkey` | Existing seeded real-pointer randomized deck for at least 180 seconds, with live synthetic messages and SSE events. Original distinct-target/input receipts remain. |
 
 All phases retain the 250 ms main-thread limit, 1 GiB RSS and 160-thread limits.
@@ -122,6 +128,25 @@ stacks of run 50716441843 (`large`) show who asks for them:
   `history` those took 129 ms (median) and up to 254 ms, because every page of
   older messages made tens of megabytes of garbage. `ChatItem` is why it no
   longer does: a page may cost what it adds, not what is already loaded.
+
+Two ways to shorten them were measured and left alone. One build ran with either
+setting, in turn on the same machine:
+
+- One pause for each full collection instead of one in the background
+  (`System.GC.Concurrent` off). It looked right, because WinUI holds every thread
+  that touches its objects from the start of a collection to its end
+  ([ReferenceTrackingStarted](https://learn.microsoft.com/windows/windows-app-sdk/api/win32/microsoft.ui.xaml.hosting.referencetracker/nf-microsoft-ui-xaml-hosting-referencetracker-ireferencetrackermanager-referencetrackingstarted)),
+  so the window waits longer for a background collection than `pauses_ms` says. But
+  a collection in the background keeps the next one from starting, and without it
+  there were 41 to 98 percent more. Nine phases on one machine each had half the
+  stalls over 100 ms (run 50734549025); five of them on nine machines had 70
+  percent more, 3.6 against 6.2 for one run of each, and the longest pause while
+  older messages load doubled, from 62 to 120 ms (run 50741300125).
+- Fewer of them, with 32 or 96 MB nobody uses in the heap: .NET waits until the
+  heap has grown by a share of its size. Instead of 647 full collections there
+  were 238 and 181, and chats opened 4 to 6 percent faster. But each had more to
+  clean at once, and stalls over 100 ms went from 0.5 to 4.7 and 17.1 (run
+  50737930191).
 
 They are most of what is left of long stalls. Six full Windows runs (50718817878,
 50722322017, 50724144281, 50729009152, 50730184806 and 50731632184) had 70 stalls
