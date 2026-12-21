@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         {
             raised.Surface.Background = isSelected ? Paint("FFFFFF", "252523") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             label.Foreground = isSelected ? Ink : Paint("5A5853", "B8B5AE");
-            label.FontWeight = new Windows.UI.Text.FontWeight { Weight = (ushort)(top && isSelected ? 600 : 400) };
+            label.FontWeight = WeightOf(label.Text, (ushort)(top && isSelected ? 600 : 400));
             raised.SetShadows(isSelected ? [new NativeShadowLayer(0, 1, 2, Windows.UI.Color.FromArgb(255, 20, 18, 15), .06f)] : []);
         }
         foreach (var (id, title) in choices)

@@ -93,7 +93,7 @@ public sealed partial class MainWindow
                 if (hasButton) commands.ColumnDefinitions.Add(new() { Width = new GridLength(8) });
                 commands.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); hasButton = true;
                 Grid.SetColumn(button, commands.ColumnDefinitions.Count - 1); button.MinWidth = 0; button.Height = 32; button.MinHeight = 0; button.Padding = new Thickness(13, 0, 13, 0);
-                button.HorizontalAlignment = HorizontalAlignment.Right; button.CornerRadius = new CornerRadius(9); button.FontSize = 13; button.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                button.HorizontalAlignment = HorizontalAlignment.Right; button.CornerRadius = new CornerRadius(9); button.FontSize = 13; button.FontWeight = WeightOf(text, 600);
                 button.Background = primary ? Ink : Paint("FFFFFF", "252523"); button.Foreground = primary ? Paint("FFFFFF", "1F1F1E") : Ink;
                 button.BorderBrush = primary ? Ink : Paint("DEDBD4", "3A3936"); button.BorderThickness = new Thickness(1);
             }
