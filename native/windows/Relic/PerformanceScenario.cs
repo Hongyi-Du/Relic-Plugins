@@ -738,13 +738,15 @@ public sealed partial class MainWindow
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAncestor")]
     private static extern nint HistoryGetAncestor(nint window, uint flags);
 
-    // Until the monitor has its data and every item of its latest draw is built.
-    private async Task WaitForMonitorDrawn()
+    // The monitor and the research workbench open first and are filled over some frames once their data arrives.
+    private bool MonitorDrawn => monitorData["agents"] != null && monitorLists is { Drawn: true } lists && lists.Count(0) > 0;
+    private bool ResearchDrawn => researchView["sections"] is JsonArray && researchLists is { Drawn: true };
+    private static async Task WaitUntilDrawn(string dialog, Func<bool> drawn)
     {
         var waited = Stopwatch.StartNew();
-        while (!(monitorData["agents"] != null && monitorDrawn == monitorDraw && monitorShown.Count > 0))
+        while (!drawn())
         {
-            if (waited.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("The monitor did not finish drawing its data");
+            if (waited.Elapsed > TimeSpan.FromSeconds(20)) throw new TimeoutException("The dialog did not finish drawing its data: " + dialog);
             await Task.Delay(20);
         }
     }
@@ -851,15 +853,21 @@ public sealed partial class MainWindow
                         record["navigation_text_ready"] = await WaitForSettingsNavigationDraw(presented);
                     if (step.Text("name") == "monitor")
                     {
-                        // The live part draws its rows a few per turn once the data arrives, and again after each 5 s
-                        // read: stay for one read so that the stall watchdog sees a refresh too (2026-12-13: a monitor
-                        // with 642 sessions, all drawn again every 5 s, kept the window from answering).
-                        await WaitForMonitorDrawn();
+                        // It is read again every 5 s: stay for one read so that the stall watchdog sees a refresh too
+                        // (2026-12-13: a monitor with 642 sessions, all drawn again every 5 s, kept the window from
+                        // answering).
+                        await WaitUntilDrawn("monitor", () => MonitorDrawn);
                         await Task.Delay(TimeSpan.FromSeconds(6));
-                        await WaitForMonitorDrawn();
-                        record["monitor_items"] = monitorShown.Count;
+                        await WaitUntilDrawn("monitor", () => MonitorDrawn);
+                        record["monitor_items"] = monitorLists?.Count(0) ?? 0;
                         record["monitor_others"] = monitorData.Rows("others").Count;
                         record["monitor_others_hidden"] = (int)Num(monitorData["others_hidden"], "count");
+                    }
+                    if (step.Text("name") == "research")
+                    {
+                        // Until 2026-12-20 the scenario closed the workbench before its results had come.
+                        await WaitUntilDrawn("research", () => ResearchDrawn);
+                        record["research_items"] = researchLists?.Count(0) ?? 0;
                     }
                     if (step.Text("name") == "chart")
                     {
