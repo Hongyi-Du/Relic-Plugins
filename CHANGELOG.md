@@ -34,6 +34,13 @@
   told.
   - **打开「运行监控」不再卡一下。** 列表、下拉框和图表以前虽然分几轮建，却都挤在同一帧里排版，慢机器上这一帧要 0.29 秒。现在每一帧
     只填几行，填的时候窗口高度不变。科研面板也改成这样。组织架构图打开时只画一次卡片，不再每收到一次尺寸就重画一遍。
+- **The first clicks after a restart of the computer no longer wait for the disk.** Windows loads the code for the mouse
+  wheel, for menus and for typing when each is first used, and .NET reads the time zones when it first shows a date. The
+  window stood still meanwhile: on a slow disk up to 1.4 s in the first turn of the wheel, and once 2.3 s in the first
+  menu. The App now has all of it read in the background while it starts.
+  - **电脑重启后头几下操作不再等硬盘。** 滚轮、菜单和输入要用的代码，Windows 都是第一次用到时才去读；时区数据是第一次显示日期时才
+    读。读的时候窗口停着不动：在慢硬盘上，第一次滚动滚轮最长停 1.4 秒，有一次第一次打开菜单停了 2.3 秒。现在 App 启动时就在后台把
+    这些都读好。
 - **Chinese names, headings and buttons are drawn in the right face, and no longer hold the window up.** Windows took
   Chinese text of medium weight from the light face of Microsoft YaHei and thickened it: thinner and set wider than in
   the design. Nothing had loaded that face, so the first time a character appeared the window waited for the disk; on a
