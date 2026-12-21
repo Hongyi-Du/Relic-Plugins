@@ -607,6 +607,10 @@ class WatchdogPolicy(unittest.TestCase):
         self.assertEqual(sum(row["kind"] == "scroll-history" for row in plan), 1)
         self.assertEqual({row["name"] for row in plan if row["kind"] == "menu"}, {"file", "edit", "view", "help"})
         self.assertEqual([row.get("orgs") for row in plan if row.get("name") == "chart"], [13])
+        # Each opens another organization than the one before it, so a panel left behind shows.
+        self.assertEqual([(row["org"], row["member"]) for row in plan if row["kind"] == "quick-member"],
+                         [("org1", "one"), ("org2", "one"), ("org0", "one")])
+        self.assertEqual([row["org"] for row in plan if row["kind"] == "group"][-1], "org0")
 
     def test_the_chart_has_to_draw_a_card_for_every_organization(self):
         manifest = {"seconds": 180, "seed": 1729, "plan": [{"id": "chart", "kind": "dialog", "name": "chart", "orgs": 13}]}
