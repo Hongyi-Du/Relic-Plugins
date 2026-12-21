@@ -4484,7 +4484,7 @@ of actions and server payloads below. Every row is required; there are no deferr
 | `drawCopies`, `copyCard`, `checkRulesView`, `ackCopy`, `retireCopy` | Copies sheet, summary/author/status/statistics, expandable code/examples; Got it and confirmed Retire | done | done |
 | `orgDialog` | Name → purpose → governance → create; navigate to created organization, then secretary/member setup | done | done |
 | `memberDialog` App mode | Name → role → available harness → model → folder → secretary → create; open member conversation | done | done |
-| `memberDialog` host mode | Name → role → Claude Code/Codex and supported surface → model/effort → folder/environment → permissions/env → start now or seat only | done | done |
+| `memberDialog` host mode | Name → role → Claude Code/Codex and supported surface → model/effort → folder/environment → permissions/env → start now or seat only; on the desktop app a line replaces permissions/env, and Claude's model/effort are left out | done | done |
 | `memberDialog` existing mode | Search existing sessions by title/folder/id → session selection → seat → role → bind; preserve the complete session object | done | done |
 | `openCard`, `seatAction`, `forwardDialog` | Native member detail: rename, avatar, model/effort, edit configuration, fresh/unbind/open session, forwarding, also-in memberships | done | done |
 | `openSecretarySetup`, quick-start empty state | Native introductory sheet guiding organization → secretary/member → conversation | done | done |
@@ -4632,7 +4632,7 @@ either native language.
 | `/api/org/O/send` | `{to:["all"] or member names,body,channel:"group" or "private",reply_to?}` | `{id,to:[resolved recipients]}` |
 | `/api/org/O/turn` | `{member,prompt,wake_from?,wake_hop?}` | `{accepted:true}`; runner integration, not normal composer |
 | `/api/org/O/members` | `{name,role,harness,model?,mode?,folder?,secretary?}` | created App-managed member / status |
-| `/api/org/O/seat` | `{name,role,harness,surface,model,effort,folder,environment,permission,env,start,edit?}` | `{member,config}`; `env` is KEY=VALUE lines |
+| `/api/org/O/seat` | `{name,role,harness,surface?,model?,effort?,folder?,environment?,permission?,env?,start?,edit?}` | `{member,config,note?}`; `env` is KEY=VALUE lines. `permission` and `env` are for the command line: a new member that names one runs there when `surface` is left out (`note` says so where the desktop app is the default), and naming one for a `gui` member is refused. With `edit`, what is left out stays as it is |
 | `/api/org/O/bind` | `{session:complete session object,member,role}` | `{member}` |
 | `/api/org/O/parent` | `{parent:org ID or ""}` | store hierarchy result |
 | `/api/org/O/cabinet` | `{on:bool}` | store cabinet result |

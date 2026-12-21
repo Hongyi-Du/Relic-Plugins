@@ -447,15 +447,18 @@ def member_view(store, org, name, seat, hub=None, act=None, unread=0, secretary=
     tasks = [t for t in (org.get("tasks") or {}).values() if t.get("owner") == name]
     session, _, agent = carrier.partition("/")  # a subagent: "<parent session>/<agent id>"
     parent = next((n for n, s in (org.get("members") or {}).items() if agent and s.get("carrier") == session), None)
-    model = (live or {}).get("model") or config.get("model") or meta.get("model") or ""
+    # the desktop app runs a member with its own model, not the seat's: what its last turn ran with, or nothing
+    told = {} if surface == "desktop" else config
+    model, effort = told.get("model") or meta.get("model"), told.get("effort") or meta.get("effort")
+    if live is not None:
+        model, effort = live.get("model") or model, live.get("effort")
     doing = (live or {}).get("doing") or (doing_text(act) if act and now - act["at"] < 1800 else "")
     info = model_info(harness, surface, config, live, agent, lang)
     return {
         "name": name, "display": naming.display(seat, name, lang), "display_custom": bool(seat.get("display_name")),
         "avatar": prefs.avatar_url(org["id"], name),
         "role": seat.get("role", ""), "harness": harness, "harness_label": harness_label(harness, lang),
-        "surface": surface, "surface_label": surface_label(surface, lang), "model": model,
-        "effort": live.get("effort", "") if live is not None else config.get("effort") or meta.get("effort") or "",
+        "surface": surface, "surface_label": surface_label(surface, lang), "model": model or "", "effort": effort or "",
         "model_editable": info["editable"], "model_applies": info["applies"], "model_note": info["note"],
         "models": info["models"], "efforts": info["efforts"],
         "state": state, "detail": detail, "doing": doing,

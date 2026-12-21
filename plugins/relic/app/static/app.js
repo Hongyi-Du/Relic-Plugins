@@ -2031,8 +2031,9 @@
           onclick: () => { closeCard(); openOrg(x.org, { kind: 'member', member: x.member }); } },
           h('span', { class: 'ellipsis' }, t('card.also_in_item', { org: x.org_name, member: x.member })), x.main ? h('span', { class: 'tag' }, t('card.main_seat')) : null))));
       }
-      const modelText = [c.model || t('common.default_model'), c.effort].filter(Boolean).join(' · ');
-      const modelCell = h('div', null, h('span', null, modelText), ' ',
+      // a desktop member runs with the app's model, not the seat's: until a turn says which, only the note shows
+      const modelText = [c.model || (c.surface === 'desktop' ? '' : t('common.default_model')), c.effort].filter(Boolean).join(' · ');
+      const modelCell = h('div', null, modelText ? [h('span', null, modelText), ' '] : null,
         c.model_editable ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { editingModel = !editingModel; fill(c); } }, editingModel ? t('common.collapse') : t('common.change')) : null,
         !c.model_editable && c.model_note ? h('div', { class: 'dim', style: 'font-size:11.5px;margin-top:2px' }, c.model_note) : null);
       if (editingModel && c.model_editable) {
@@ -2131,7 +2132,8 @@
     const later = list.filter((x) => x.later);
     if (later.length) choices.append(h('div', { class: 'later' }, t('member.later_acp'), later.map((x) => h('span', { class: 'chip', title: x.vendor + ' · ' + x.launch }, x.title))));
     // in Claude Code or Codex itself
-    let kind = (conf.harness || 'claude-code') + '/' + (conf.surface === 'gui' ? 'gui' : 'cli');
+    let kind = conf.harness ? conf.harness + '/' + (conf.surface === 'gui' ? 'gui' : 'cli')
+      : 'claude-code/' + ((PLATFORM.new_member_surface || {})['claude-code'] === 'gui' && automaticDelivery(PLATFORM, 'claude-code', 'gui') ? 'gui' : 'cli');
     const hModel = h('input', { value: conf.model || '', placeholder: t('member.model_placeholder'), list: 'relic-claude-models' });
     const models = h('datalist', { id: 'relic-claude-models' }, (opts.claude_models || []).filter(Boolean).map((x) => h('option', { value: x })));
     const effort = h('select', null, (opts.efforts || ['']).map((x) => h('option', { value: x, selected: x === (conf.effort || '') ? true : null }, x || t('common.default_effort'))));
@@ -2143,14 +2145,27 @@
       perm.textContent = '';
       allowed.forEach((x) => perm.append(h('option', { value: x, selected: x === conf.permission ? true : null }, x)));
     };
-    fillPerm();
     const envText = h('textarea', { rows: 3, class: 'mono', placeholder: t('member.env_placeholder') });
     envText.value = Object.entries(conf.env || {}).map(([k, v]) => k + '=' + v).join('\n');
+    // The desktop app runs a member with its own settings, so the form does not offer the ones it would not follow:
+    // permission and variables, and for Claude the model and effort too (a Codex chat keeps those it started with).
+    const modelRow = h('div', { class: 'row2' }, h('label', null, t('common.model'), field(hModel)), h('label', null, t('member.effort'), effort));
+    const permField = h('label', null, t('member.permission'), perm), envField = h('label', null, t('member.env_vars'), envText);
+    const desktopNote = h('div', { class: 'dim', style: 'align-self:end;font-size:12.5px' });
+    const fitKind = () => {
+      const [harness, surface] = kind.split('/');
+      fillPerm();
+      modelRow.hidden = surface === 'gui' && harness === 'claude-code';
+      permField.hidden = envField.hidden = surface === 'gui';
+      desktopNote.hidden = surface !== 'gui';
+      desktopNote.textContent = harness === 'codex' ? t('member.desktop_codex') : t('member.desktop_claude');
+    };
+    fitKind();
     const start = h('input', { type: 'checkbox', class: 'toggle' }); start.checked = true;
     const kinds = h('div', { class: 'choices two' }, hostKinds().map(([hn, sf, label]) => {
       const radio = h('input', { type: 'radio', name: 'host-kind', value: hn + '/' + sf });
       radio.checked = kind === hn + '/' + sf;
-      radio.addEventListener('change', () => { kind = radio.value; fillPerm(); });
+      radio.addEventListener('change', () => { kind = radio.value; fitKind(); });
       return h('label', { class: 'choice' }, radio, h('b', null, label));
     }));
     if (!automaticDelivery(PLATFORM, conf.harness, conf.surface)) kinds.append(h('div', { class: 'dim' }, t('member.choose_supported_host')));
@@ -2202,9 +2217,9 @@
         submit.textContent = secretary ? t('member.create_secretary') : t('member.create_member');
       } else {
         form.append(h('div', null, h('div', { class: 'dim', style: 'margin-bottom:6px;font-size:12.5px' }, t('member.where_run')), kinds),
-          h('div', { class: 'row2' }, h('label', null, t('common.model'), field(hModel)), h('label', null, t('member.effort'), effort)), models,
-          h('label', null, t('member.work_folder'), field(hFolder)), h('div', { class: 'row2' }, h('label', null, t('member.environment'), env), h('label', null, t('member.permission'), perm)),
-          h('label', null, t('member.env_vars'), envText), edit ? null : h('label', { class: 'switch' }, start, t('member.start_now')));
+          modelRow, models,
+          h('label', null, t('member.work_folder'), field(hFolder)), h('div', { class: 'row2' }, h('label', null, t('member.environment'), env), permField, desktopNote),
+          envField, edit ? null : h('label', { class: 'switch' }, start, t('member.start_now')));
         submit.textContent = edit ? t('common.save') : (start.checked ? t('member.create_start') : t('member.create_seat_only'));
         start.onchange = () => { submit.textContent = start.checked ? t('member.create_start') : t('member.create_seat_only'); };
       }
@@ -2232,8 +2247,11 @@
         } else {
           const [harness, surface] = kind.split('/');
           if (!automaticDelivery(PLATFORM, harness, surface)) throw new Error(t('member.choose_supported_host'));
-          await post(orgPath('/seat'), { name: name.value.trim(), role: role.value.trim(), harness, surface, model: hModel.value.trim(), effort: effort.value,
-            folder: hFolder.value.trim(), environment: env.value, permission: perm.value, env: envText.value, start: !edit && start.checked, edit: !!edit });
+          // what the form does not show is not sent: an edit keeps what the seat has
+          const shown = Object.assign({}, modelRow.hidden ? {} : { model: hModel.value.trim(), effort: effort.value },
+            permField.hidden ? {} : { permission: perm.value, env: envText.value });
+          await post(orgPath('/seat'), Object.assign({ name: name.value.trim(), role: role.value.trim(), harness, surface,
+            folder: hFolder.value.trim(), environment: env.value, start: !edit && start.checked, edit: !!edit }, shown));
           closeLayer(); toast(edit ? t('member.edit_saved') : start.checked ? t('member.starting_first', { name: name.value.trim() }) : t('member.seat_created'));
         }
         await refreshSnap();

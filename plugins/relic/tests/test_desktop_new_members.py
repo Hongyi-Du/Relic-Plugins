@@ -17,9 +17,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app import web  # noqa: E402
+from app import views, web  # noqa: E402
 from relic_core import claude_desktop as gui, platform_support, runner, template, wake  # noqa: E402
-from relic_core.store import Store  # noqa: E402
+from relic_core.store import OrgError, Store  # noqa: E402
 
 
 def load(name, path):
@@ -80,6 +80,81 @@ class WhereNewMembersRun(Base):
             self.assertEqual(app.add_seat(self.oid, {"name": "cara", "harness": "codex"})["config"]["surface"], "cli")
         # a seat with no configuration (from a template, say) is never switched by runner.default_config
         self.assertEqual(runner.default_config("claude-code")["surface"], "cli")
+
+    def test_a_named_permission_or_variable_goes_to_the_command_line_and_is_refused_for_the_desktop_app(self):
+        # The desktop app runs a member with its own settings (2026-12-20: Codex seats set to workspace-write ran with
+        # full access there), so a limit the caller names must not land where it does not hold.
+        app = web.App(store=self.store)
+        with mock.patch.object(platform_support, "new_member_surface", return_value="gui"):
+            for name, given in (("ana", {"harness": "codex", "permission": "read-only"}),
+                                ("bob", {"harness": "claude-code", "permission": "plan"}),
+                                ("cyd", {"harness": "codex", "env": "MODE=1"})):
+                answer = app.add_seat(self.oid, dict(given, name=name))
+                self.assertEqual(answer["config"]["surface"], "cli", name)
+                # said at once: the person would look for it in the desktop app
+                self.assertIn(name, answer["note"])
+                self.assertIn("Codex" if given["harness"] == "codex" else "Claude", answer["note"])
+            self.assertEqual(self.store.get(self.oid)["members"]["ana"]["config"]["permission"], "read-only")
+            for given, name in (({"harness": "codex", "permission": "read-only"}, "Codex"),
+                                ({"harness": "claude-code", "env": "MODE=1"}, "Claude")):
+                with self.assertRaises(OrgError) as refused:
+                    app.add_seat(self.oid, dict(given, name="dan", surface="gui"))
+                self.assertIn(name, str(refused.exception))
+            self.assertNotIn("dan", self.store.get(self.oid)["members"])  # refused before anything is written
+            # an empty one names nothing: the member still goes to the desktop app
+            answer = app.add_seat(self.oid, {"name": "eve", "harness": "codex", "permission": "", "env": ""})
+            self.assertEqual((answer["config"]["surface"], "note" in answer), ("gui", False))
+            # the caller chose the command line itself, or it is the default here: nothing to explain
+            self.assertNotIn("note", app.add_seat(self.oid, {"name": "fay", "surface": "cli", "permission": "plan"}))
+        with mock.patch.object(platform_support, "new_member_surface", return_value="cli"):
+            self.assertNotIn("note", app.add_seat(self.oid, {"name": "gus", "permission": "plan"}))
+
+    def test_an_edit_keeps_what_it_does_not_name(self):
+        app = web.App(store=self.store)
+        kept = dict(runner.default_config("codex"), surface="gui", model="gpt-6-luna", effort="low",
+                    permission="read-only", env={"KEY": "v"}, folder=self.tmp.name)
+        self.store.add_seat(self.oid, "gpt", "review", kept)
+
+        def edit(**named):
+            return app.add_seat(self.oid, dict(named, name="gpt", edit=True))["config"]
+
+        # the dialog names no permission or variables for a desktop member: both stay for the command line
+        config = edit(harness="codex", surface="gui", model="gpt-6.2-sol", effort="high", folder=self.tmp.name,
+                      environment="local")
+        self.assertEqual(config, dict(kept, model="gpt-6.2-sol", effort="high"))
+        self.assertEqual(edit(), config)  # nothing named, nothing changed: the harness and the surface included
+        self.assertEqual(edit(permission="", env=""), config)
+        for named in ({"permission": "workspace-write"}, {"env": "KEY=w"}):
+            with self.assertRaises(OrgError):
+                edit(**named)
+        self.assertEqual(self.store.get(self.oid)["members"]["gpt"]["config"], config)
+        # moved to the command line, where both hold, it starts from what it had and takes what the call names
+        config = edit(surface="cli")
+        self.assertEqual((config["surface"], config["permission"], config["env"]), ("cli", "read-only", {"KEY": "v"}))
+        config = edit(permission="workspace-write", env="", model="")
+        self.assertEqual((config["permission"], config["env"], config["model"], config["effort"]),
+                         ("workspace-write", {}, "", "high"))
+        # the other client has its own models and permissions; the folder and the variables are the member's
+        config = edit(harness="claude-code", surface="cli")
+        self.assertEqual((config["model"], config["effort"], config["permission"], config["folder"]),
+                         ("", "", "auto", self.tmp.name))
+
+    def test_a_desktop_members_card_shows_what_the_app_runs_not_what_the_seat_says(self):
+        config = dict(runner.default_config("claude-code"), surface="gui", model="haiku", effort="low")
+        self.store.add_seat(self.oid, "ana", "", config)
+        self.store.join(SID, self.oid, "ana")
+
+        def card(meta, **changed):
+            self.store.set_config(self.oid, "ana", dict(config, **changed))
+            org = self.store.get(self.oid)
+            with mock.patch.object(views, "session_meta", return_value=meta):
+                view = views.member_view(self.store, org, "ana", org["members"]["ana"])
+            return view["model"], view["effort"]
+
+        self.assertEqual(card({}), ("", ""))  # not known yet: nothing, rather than what the seat says
+        self.assertEqual(card({"entrypoint": "claude-desktop", "model": "claude-fable-5"}), ("claude-fable-5", ""))
+        # on the command line every turn gets the seat's settings, so the card shows a change before the next turn
+        self.assertEqual(card({"entrypoint": "cli", "model": "claude-fable-5"}, surface="cli"), ("haiku", "low"))
 
     def test_a_template_gives_its_session_seats_the_default_and_its_call_seats_no_session(self):
         answers = json.loads((GOLDBACH / "examples" / "offline" / "answers.json").read_text(encoding="utf-8"))

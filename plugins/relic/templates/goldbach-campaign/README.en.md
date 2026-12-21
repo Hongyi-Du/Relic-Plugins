@@ -38,8 +38,8 @@ help` lists them). For a real campaign, write a new form with `answers goldbach-
 <id>` and the call seats with `research op=run member=prover` or Run once in the App's research workbench (the flask
 in the toolbar). On Windows the sessions open in the Claude or Codex desktop app, titled "<organization> · <member>"
 next to your own sessions (on macOS, on the command line); New session on a member's card in the App does the same.
-A desktop session uses the model and effort from the form for its first turn; the desktop app runs the later ones with
-the settings in Claude or Codex, so to keep that model, pick it for the session there.
+A Codex session keeps the model and effort from the form. A session in the Claude desktop app uses them for its first
+turn only and then the model picked in Claude, so to keep that model, pick it for the session there.
 Do not start members as terminal sessions of your own (`claude -p`, `codex exec`, a terminal with `RELIC_ORG`): the
 person cannot find those in Claude or Codex. From then on calls use your allowance.
 
