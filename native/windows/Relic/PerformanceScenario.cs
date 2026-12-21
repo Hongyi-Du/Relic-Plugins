@@ -130,9 +130,11 @@ public sealed partial class MainWindow
                         var ticks = (completed.Task.IsCompletedSuccessfully ? completed.Task.Result : Stopwatch.GetTimestamp()) - sent;
                         if (!completed.Task.IsCompletedSuccessfully && cpuAtSend.At != 0 && ticks * 1000d / Stopwatch.Frequency >= 80)
                             (waits ??= new()).Sample();
+                        // The test's own forced collections are no stall of the App.
+                        var counted = Volatile.Read(ref performanceAction) != CollectingAction;
                         var old = Interlocked.Read(ref performanceWorstTicks);
-                        if (ticks > old) Interlocked.Exchange(ref performanceWorstTicks, ticks);
-                        if (completed.Task.IsCompletedSuccessfully && ticks * 1000d / Stopwatch.Frequency > 5)
+                        if (counted && ticks > old) Interlocked.Exchange(ref performanceWorstTicks, ticks);
+                        if (counted && completed.Task.IsCompletedSuccessfully && ticks * 1000d / Stopwatch.Frequency > 5)
                             PerformanceTrace.Count("ui.dispatch", ticks * 1000d / Stopwatch.Frequency);
                         if (completed.Task.IsCompletedSuccessfully) pings++;
                         PerformanceTrace.RecordCollection();
@@ -140,7 +142,7 @@ public sealed partial class MainWindow
                         if (completed.Task.IsCompletedSuccessfully)
                         {
                             var stall = ticks * 1000d / Stopwatch.Frequency;
-                            if (stall > 100 && cpuAtSend.At != 0)
+                            if (counted && stall > 100 && cpuAtSend.At != 0)
                                 PerformanceStallCpu.Note(Volatile.Read(ref performanceAction), stall, cpuAtSend, PerformanceStallCpu.Read(), waits);
                             break;
                         }
@@ -167,6 +169,35 @@ public sealed partial class MainWindow
             CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
     }
 
+    // Full collections off the UI thread, so the finalizers that release UI objects back on the UI thread can run.
+    private async Task CollectAll()
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            await Task.Run(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
+            await PerformanceYield();
+        }
+    }
+
+    // What a dialog showed must go once it is closed. Until 2026-12-21 the timers of the monitor, the research workbench
+    // and the overview kept the first one opened, rows and all, for as long as the App ran.
+    private const string CollectingAction = "collect closed dialogs";
+    private static void TrackShown(string name, ContentDialog dialog)
+    {
+        if (dialog.Content is not { } content) return;
+        PerformanceTrace.Track("dialog " + name, content);
+        // Show puts the panel in a scroll viewer under the title.
+        if (content is Grid layout && layout.Children.OfType<ScrollViewer>().FirstOrDefault()?.Content is { } panel)
+            PerformanceTrace.Track("dialog " + name, panel);
+    }
+    private async Task<string[]> ClosedDialogsKept()
+    {
+        Volatile.Write(ref performanceAction, CollectingAction);
+        await CollectAll();
+        return PerformanceTrace.AliveCounts().Where(kind => kind.Key.StartsWith("dialog ", StringComparison.Ordinal) && kind.Value > 0)
+            .Select(kind => kind.Key["dialog ".Length..] + " " + kind.Value).Order().ToArray();
+    }
+
     // CI-only, after the measured switches: which redraw leaves native memory
     // behind. Private bytes grew about 0.27 MB per switch, most of it live
     // allocations in the process heaps, while live labels and chat rows stayed
@@ -176,15 +207,7 @@ public sealed partial class MainWindow
     private async Task ProbeNativeLeaks()
     {
         Volatile.Write(ref performanceAction, "leak-probe");
-        async Task<long> Settled()
-        {
-            for (var pass = 0; pass < 3; pass++)
-            {
-                await Task.Run(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
-                await PerformanceYield();
-            }
-            return PerformanceTrace.HeapAllocated();
-        }
+        async Task<long> Settled() { await CollectAll(); return PerformanceTrace.HeapAllocated(); }
         async Task Measure(string name, int count, Func<int, Task> step)
         {
             var before = await Settled(); var managedBefore = GC.GetTotalMemory(false);
@@ -898,6 +921,7 @@ public sealed partial class MainWindow
                         throw new TimeoutException("Production dialog did not reach Opened: " + step.Text("name"));
                     }
                     var presented = openedDialog;
+                    TrackShown(step.Text("name"), presented);
                     await WaitForMarkdown();
                     if (step.Text("name") is "settings" or "about")
                         record["navigation_text_ready"] = await WaitForSettingsNavigationDraw(presented);
@@ -1024,6 +1048,11 @@ public sealed partial class MainWindow
             {
                 try { await ProbeNativeLeaks(); }
                 catch (Exception failure) { PerformanceTrace.Note("leak.probe.error", failure.ToString()); }
+            }
+            if (phase == "workflows")
+            {
+                var kept = await ClosedDialogsKept();
+                if (kept.Length > 0) errors.Add("Closed dialogs stay in memory: " + string.Join(", ", kept));
             }
             if (phase.Length == 0 || phase == "monkey")
             {

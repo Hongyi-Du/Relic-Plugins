@@ -37,13 +37,15 @@ public sealed partial class MainWindow
     private const int OrgOverviewTaskRows = 8, OrgOverviewMemberRows = 40;
     private static readonly string OrgOverviewFolded = ((char)0xE76C).ToString(), OrgOverviewUnfolded = ((char)0xE70D).ToString();
 
+    private void OrgOverviewTimerTick(object? sender, object args) { if (orgOverviewBody != null) _ = ReadOrgOverview(); }  // see MonitorTimerTick
+
     private async Task OpenOrgOverview()
     {
         if (api == null) return;
         if (!orgOverviewTimerWired)
         {
             orgOverviewTimerWired = true;
-            orgOverviewTimer.Tick += (_, _) => { if (orgOverviewBody != null) _ = ReadOrgOverview(); };
+            orgOverviewTimer.Tick += OrgOverviewTimerTick;
         }
         // Transparent, not null: the whole list reports the pointer, so a refresh can wait while it is over the rows.
         var body = new VirtualRows { TraceName = "org-overview", InPlace = true, CacheLength = 1, RememberHeights = true, KnownHeights = true,
@@ -57,6 +59,10 @@ public sealed partial class MainWindow
         };
         var anchored = false;
         Action? look = null;
+        // The timer is no XAML object: WinUI does not see that only its own handler still refers to it, so the two kept
+        // the closed overview in memory until the handler was removed.
+        Microsoft.UI.Dispatching.DispatcherQueueTimer? retry = null;
+        void Retry(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => look?.Invoke();
         body.Loaded += (_, _) =>
         {
             DependencyObject? node = body;
@@ -74,7 +80,7 @@ public sealed partial class MainWindow
             // as a second jump by the person would.
             var pinned = false; var pressed = false; var dragged = false;
             var repairs = 0; var queued = 0; long stepAt = 0, repairedAt = 0; double lastMax = 0, lastOffset = 0, seen = 0;
-            var retry = body.DispatcherQueue.CreateTimer();
+            retry = body.DispatcherQueue.CreateTimer();
             retry.Interval = TimeSpan.FromMilliseconds(260); retry.IsRepeating = false;
             bool Current() => orgOverviewBody == body && pinned;
             // A pointer is held on the list or its scroll bar, or an animated move reported an intermediate view just now.
@@ -127,7 +133,7 @@ public sealed partial class MainWindow
                 if (!body.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { queued = 0; ToEnd(); }))
                     queued = 0;
             };
-            retry.Tick += (_, _) => look?.Invoke();
+            retry.Tick += Retry;
             PresentationPreparation.Completed += look;
             body.SizeChanged += (_, _) => look?.Invoke();
             scroll.SizeChanged += (_, _) => look?.Invoke();
@@ -167,6 +173,7 @@ public sealed partial class MainWindow
         {
             if (orgOverviewBody == body) { orgOverviewTimer.Stop(); orgOverviewBody = null; }
             if (look != null) PresentationPreparation.Completed -= look;
+            if (retry != null) { retry.Stop(); retry.Tick -= Retry; }
             body.Children.Clear();  // rows still waiting to be built are dropped with their hosts
         }
     }
