@@ -4484,7 +4484,7 @@ of actions and server payloads below. Every row is required; there are no deferr
 | `drawCopies`, `copyCard`, `checkRulesView`, `ackCopy`, `retireCopy` | Copies sheet, summary/author/status/statistics, expandable code/examples; Got it and confirmed Retire | done | done |
 | `orgDialog` | Name → purpose → governance → create; navigate to created organization, then secretary/member setup | done | done |
 | `memberDialog` App mode | Name → role → available harness → model → folder → secretary → create; open member conversation | done | done |
-| `memberDialog` host mode | Name → role → Claude Code/Codex and supported surface → model/effort → folder/environment → permissions/env → start now or seat only | done | done |
+| `memberDialog` host mode | Name → role → Claude Code/Codex and supported surface → model/effort → folder/environment → permissions/env → start now or seat only; on the desktop app a line replaces permissions/env, and Claude's model/effort are left out | done | done |
 | `memberDialog` existing mode | Search existing sessions by title/folder/id → session selection → seat → role → bind; preserve the complete session object | done | done |
 | `openCard`, `seatAction`, `forwardDialog` | Native member detail: rename, avatar, model/effort, edit configuration, fresh/unbind/open session, forwarding, also-in memberships | done | done |
 | `openSecretarySetup`, quick-start empty state | Native introductory sheet guiding organization → secretary/member → conversation | done | done |
@@ -4632,7 +4632,7 @@ either native language.
 | `/api/org/O/send` | `{to:["all"] or member names,body,channel:"group" or "private",reply_to?}` | `{id,to:[resolved recipients]}` |
 | `/api/org/O/turn` | `{member,prompt,wake_from?,wake_hop?}` | `{accepted:true}`; runner integration, not normal composer |
 | `/api/org/O/members` | `{name,role,harness,model?,mode?,folder?,secretary?}` | created App-managed member / status |
-| `/api/org/O/seat` | `{name,role,harness,surface,model,effort,folder,environment,permission,env,start,edit?}` | `{member,config}`; `env` is KEY=VALUE lines |
+| `/api/org/O/seat` | `{name,role,harness,surface?,model?,effort?,folder?,environment?,permission?,env?,start?,edit?}` | `{member,config,note?}`; `env` is KEY=VALUE lines. `permission` and `env` are for the command line: a new member that names one runs there when `surface` is left out (`note` says so where the desktop app is the default), and naming one for a `gui` member is refused. With `edit`, what is left out stays as it is |
 | `/api/org/O/bind` | `{session:complete session object,member,role}` | `{member}` |
 | `/api/org/O/parent` | `{parent:org ID or ""}` | store hierarchy result |
 | `/api/org/O/cabinet` | `{on:bool}` | store cabinet result |
@@ -4839,68 +4839,68 @@ Full v0.6 parity is required. No row is deferred. Each function and flow must be
 | `identity@1965` | Member identity, avatar, rename/model/configuration and seat actions | done | done |
 | `pickImage@1972` | Member identity, avatar, rename/model/configuration and seat actions | done | done |
 | `openCard@1986` | Member identity, avatar, rename/model/configuration and seat actions | done | done |
-| `closeLayer@2081` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `scrim@2082` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `harnessList@2088` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `runModes@2094` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `runNotes@2095` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `hostKinds@2102` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `seatOptions@2105` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `memberDialog@2109` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `forwardDialog@2247` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `seatAction@2271` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `openSecretarySetup@2279` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `orgDialog@2288` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
-| `openDetails@2310` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `render@2323` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `countTasks@2402` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `reportBlock@2405` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `traceView@2410` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `fetchMore@2427` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `draw@2434` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
-| `sections@2454` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `openSettings@2458` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `draw@2464` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `setRow@2474` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `segControl@2477` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `toggleControl@2480` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `redraw@2485` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawProfile@2486` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawAppearance@2501` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawLanguage@2510` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawVoice@2525` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawNotify@2533` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawHarness@2545` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `onInstall@2595` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `drawAbout@2603` | Native settings sections, adapters, appearance, language, voice and about | done | done |
-| `svgEl@2621` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `protoName@2627` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `openChart@2635` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `applyView@2665` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `clampView@2672` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `fitChart@2677` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `zoomAt@2687` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `zoomBy@2695` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `panBy@2696` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `wireChart@2702` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `loadChart@2772` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `reloadChart@2781` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `redrawChart@2786` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `drawChart@2791` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
-| `menus@2965` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `abBtn@2966` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `renderAppbar@2970` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `openAppMenu@2995` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `menuItem@3003` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `appMenu@3011` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `focusSearch@3060` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `pasteText@3061` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `quoteSelection@3066` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `shortcutsDialog@3075` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `shortcut@3082` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `installApp@3096` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `installPage@3115` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
-| `wire@3130` | Window initialization, quick start, native event wiring and lifecycle | done | done |
+| `closeLayer@2082` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `scrim@2083` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `harnessList@2089` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `runModes@2095` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `runNotes@2096` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `hostKinds@2103` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `seatOptions@2106` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `memberDialog@2110` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `forwardDialog@2265` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `seatAction@2289` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `openSecretarySetup@2297` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `orgDialog@2306` | Create organization, all member modes, secretary setup and manual forwarding | done | done |
+| `openDetails@2328` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `render@2341` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `countTasks@2420` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `reportBlock@2423` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `traceView@2428` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `fetchMore@2445` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `draw@2452` | Organization detail tabs, task reports, documents and trajectory pagination | done | done |
+| `sections@2472` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `openSettings@2476` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `draw@2482` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `setRow@2492` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `segControl@2495` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `toggleControl@2498` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `redraw@2503` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawProfile@2504` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawAppearance@2519` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawLanguage@2528` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawVoice@2543` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawNotify@2551` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawHarness@2563` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `onInstall@2613` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `drawAbout@2621` | Native settings sections, adapters, appearance, language, voice and about | done | done |
+| `svgEl@2639` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `protoName@2645` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `openChart@2653` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `applyView@2683` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `clampView@2690` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `fitChart@2695` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `zoomAt@2705` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `zoomBy@2713` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `panBy@2714` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `wireChart@2720` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `loadChart@2790` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `reloadChart@2799` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `redrawChart@2804` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `drawChart@2809` | Native organization chart, shared seats, filters, pan, zoom and focus | done | done |
+| `menus@2983` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `abBtn@2984` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `renderAppbar@2988` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `openAppMenu@3013` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `menuItem@3021` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `appMenu@3029` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `focusSearch@3078` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `pasteText@3079` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `quoteSelection@3084` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `shortcutsDialog@3093` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `shortcut@3100` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `installApp@3114` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `installPage@3133` | Native menus, all keyboard commands, clipboard and installation replacement | done | done |
+| `wire@3148` | Window initialization, quick start, native event wiring and lifecycle | done | done |
 
 ## Changes for the clients
 

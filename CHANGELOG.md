@@ -41,13 +41,27 @@
   - **组织架构图尽量一屏放下，放不下就往下长。** 以前是一条长横条（每个没有下级的组织占一列），16 个组织只能缩到约 45%。现在
     较深一层的组织把下级竖着挂在自己下面，顶层的树会换行，App 按窗口挑最合适的排法；75% 也放不下时，从顶上开始往下排。卡片更窄
     更高（176 × 124）。滚动是移动，Ctrl+滚动（Mac 上 Cmd+滚动）或双指缩放。
-- **New members start in the desktop app.** On Windows, a new Claude Code or Codex member opens in the Claude or Codex
-  desktop app when it is installed, so you find it there instead of in a terminal; existing seats keep their own
-  setting. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session works
-  again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
-  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，新加的 Claude Code、Codex 成员默认在桌面版里打开，不再
-    开在终端里找不到；已有席位保持原设置。给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用
-    （以前 `claude --desktop` 会失败），新的 Codex 桌面版对话会在 Codex 里打开。
+- **New members start in the desktop app.** On Windows, a new member that runs in Claude Code or Codex (**Command line
+  or desktop** in Add member, or a template's session seat) opens in the Claude or Codex desktop app when it is
+  installed, so you find it there instead of in a terminal. Members that run in the Relic App, and existing seats, stay
+  as they are. Agents are told to bring members up in the desktop app too. Opening a Claude desktop seat's session
+  works again (it failed with `claude --desktop`), and new Codex desktop chats open in the Codex app.
+  - **新成员默认开在桌面版。** Windows 上装了 Claude 或 Codex 桌面版时，在 Claude Code、Codex 里运行的新成员（「添加成员」里的
+    「命令行或桌面版」，或模板的「会话」席位）默认在桌面版里打开，不再开在终端里找不到。「在 App 里运行」的成员和已有席位不变。
+    给 agent 的说明也改成在桌面版里拉起成员。Claude 桌面版席位的「打开会话」恢复可用（以前 `claude --desktop` 会失败），新的
+    Codex 桌面版对话会在 Codex 里打开。
+- **A desktop member is offered only the settings that hold.** The Claude or Codex app runs a desktop member's turns
+  with its own settings, so a seat set to `workspace-write` could run with full access in the Codex app. Add member and
+  Edit setup no longer offer a desktop member permission and environment variables (nor, in Claude, a model and
+  effort); a line in their place says whose settings it follows. A new member given a permission or environment
+  variables runs on the command line, where every turn uses them, and the answer says so; asking for either together
+  with the desktop app is refused with the reason. An edit keeps every setting it does not name. A desktop member's
+  card shows the model the app really used, and none until that is known, not the one stored on the seat.
+  - **桌面版成员只给出真正起作用的设置。** 桌面版成员的回合由 Claude 或 Codex 应用按自己的设置跑，所以席位上写着
+    `workspace-write`，在 Codex 应用里跑的却可能是完全访问。现在「添加成员」和「改配置」选桌面版时不再给出权限和环境变量
+    （Claude 连模型和推理强度也不给），原位置写明它按哪里的设置走。给了权限或环境变量的新成员开在命令行，那里每一轮都用这些
+    设置，返回结果里会写明原因；要了这两项又指定桌面版的会被拒绝，并说明原因。改配置时没提到的设置都原样保留。桌面版成员名片
+    上的模型，改成应用实际用的那个（还不知道就不显示），不再是席位里存的那个。
 - **Four protocol bugs fixed.**
   - **A failing hook no longer lets covered calls through.** When Relic's own hook failed, the call ran with one
     notice, so the protocols in effect silently stopped binding. Now a call a strong protocol covers is refused once

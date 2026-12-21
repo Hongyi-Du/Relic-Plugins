@@ -148,6 +148,8 @@ import RelicAX
                     case "member-existing-seat-suggestions": model.openMemberForm(mode: "existing")
                     case "member-card", "member-card-rename", "member-card-model", "member-card-avatar-hover": model.openCard(fixture["member"].text)
                     case "member-edit": model.editMember = fixture["member"].text; model.memberMode = "host"; model.sheet = .member
+                    case "member-edit-claude-desktop", "member-edit-codex-desktop":
+                        model.editMember = scene == "member-edit-codex-desktop" ? "reviewer" : "designer"; model.memberMode = "host"; model.sheet = .member
                     case "forward": model.cardMember = "advisor"; model.sheet = .forward
                     case "secretary": model.sheet = .secretary
                     case "tasks", "task-report": model.openDetails("tasks", task: scene == "task-report" ? fixture["task"].text : ""); if scene == "task-report" { model.detailFilter = "all" }
@@ -179,8 +181,8 @@ import RelicAX
                     settingsNavigationCapture = SettingsNavigationCaptureSession(model: model, window: window, path: output.appendingPathComponent(item["id"].text + ".scene-action.json"))
                     try await settingsNavigationCapture?.perform()
                 }
-                if ["member-app", "member-host", "member-existing", "member-edit", "member-host-model-suggestions", "member-existing-seat-suggestions"].contains(scene) {
-                    let key = scene == "member-app" ? "member.create_member" : scene == "member-edit" ? "common.save" : scene.hasPrefix("member-existing") ? "member.bind" : "member.create_start"
+                if ["member-app", "member-host", "member-existing", "member-edit", "member-edit-claude-desktop", "member-edit-codex-desktop", "member-host-model-suggestions", "member-existing-seat-suggestions"].contains(scene) {
+                    let key = scene == "member-app" ? "member.create_member" : scene.hasPrefix("member-edit") ? "common.save" : scene.hasPrefix("member-existing") ? "member.bind" : "member.create_start"
                     let deadline = ContinuousClock.now.advanced(by: .seconds(20))
                     while accessibilityFrame(root: hosting, matches: { attributes in
                         attributes["role"] as? String == "AXButton" && attributes["enabled"] as? Bool == true &&

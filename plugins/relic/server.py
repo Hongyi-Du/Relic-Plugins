@@ -39,6 +39,7 @@ MODULES = ("relic_core", "relic_core.platform_support", "relic_core.paths", "rel
 CODE = threading.RLock()  # relic_core runs under it and a reload takes it, so modules never change under a call
 OUT = threading.Lock()  # one JSON-RPC message per line, whichever thread writes it
 POLL = 2.0  # seconds between two looks into the inbox of a waiting call (as often as relic_core.api.inbox looks)
+SETTLE = 2.0  # seconds an inbox call waits at most for messages just delivered to be marked read
 
 
 class Plugin:
@@ -207,6 +208,8 @@ class Waiter(threading.Thread):
         super().__init__(name="relic-inbox-%s" % rid, daemon=True)
         self.plugin, self.rid, self.params, self.seconds, self.done = plugin, rid, params, seconds, done
         self.stop = stop if stop is not None else threading.Event()
+        self.settled = threading.Event()  # cleared from the write of its messages until they are marked read
+        self.settled.set()
 
     @contextlib.contextmanager
     def code(self):
@@ -227,11 +230,13 @@ class Waiter(threading.Thread):
                 result, reads = prepared
                 # Do not hold CODE during pipe I/O. A failed/cancelled write leaves
                 # every message unread; only the exact snapshot sent is acknowledged.
+                self.settled.clear()
                 if send({"jsonrpc": "2.0", "id": self.rid, "result": result}, self.stop):
                     with CODE:
                         for (org_id, member), ids in reads.items():
                             self.plugin.store.mark_read(org_id, member, ids)
         finally:
+            self.settled.set()
             self.done(self.rid)
 
     def wait(self):
@@ -356,6 +361,13 @@ def main():
         elif method == "tools/call":
             if plugin.fresh():
                 send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+            if params.get("name") == "inbox":
+                # A client can ask again the moment it has a waiting call's messages, before they are marked read, and
+                # would get them twice. Bounded: a client that stopped reading must not hold up everyone else.
+                with guard:
+                    delivering = list(waiting.values())
+                for waiter in delivering:
+                    waiter.settled.wait(SETTLE)
             seconds = inbox_wait(plugin, params)
             if seconds:
                 waiter = Waiter(plugin, req["id"], params, seconds, finished, stop)
