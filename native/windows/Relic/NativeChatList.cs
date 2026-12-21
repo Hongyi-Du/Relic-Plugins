@@ -74,7 +74,8 @@ internal sealed class NativeChatList : Grid
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private Position? position;
     private int revision, committed = -1, completionQueued;
-    private bool commitQueued, checkQueued, listening;
+    private bool commitQueued, checkQueued, listening, topChanged;
+    private int keptRows;
     private string committedView = "";
     private string committedPresentationContext = "";
     private double spacing;
@@ -135,7 +136,7 @@ internal sealed class NativeChatList : Grid
                 if (old.IsLoaded) KeepRowsOnScreen(old, -(old.ActualHeight + old.Margin.Top + old.Margin.Bottom));
             }
             if (value != null) value.SizeChanged += HeaderSizeChanged;
-            list.Header = value;
+            list.Header = value; topChanged = true;
         }
     }
 
@@ -333,6 +334,11 @@ internal sealed class NativeChatList : Grid
             else next.Add(new Entry(row, identity));
         }
         identities.Clear();
+        keptRows = 0;
+        if (sameView && !topChanged)
+            while (keptRows < entries.Count && keptRows < next.Count && ReferenceEquals(entries[keptRows], next[keptRows])
+                && !changed.Contains(next[keptRows])) keptRows++;
+        topChanged = false;
         committed = revision; committedView = ViewIdentity; committedPresentationContext = PresentationContext;
         // Another chat is cleared and filled row by row; its latest-row intent
         // asks for the last row before the first layout. Older pages are
@@ -357,6 +363,13 @@ internal sealed class NativeChatList : Grid
             if (changed.Contains(binding.Entry)) QueueBuild(host, binding.Entry);
         }
         ConfigurePresenter(); QueuePositionCheck();
+    }
+
+    // Whether the last commit can have moved this row: it changed the row, or something above it.
+    internal bool MovedByCommit(string key)
+    {
+        for (var index = 0; index < keptRows; index++) if (entries[index].Row.Key == key) return false;
+        return true;
     }
 
     private void ContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
