@@ -1,6 +1,6 @@
 # A temporary tag, never merged: the final code of PR 80 with a log of the list, until the message being read is lost once more.
 name: Native responsiveness
-run-name: Looking for the lost reading message
+run-name: Looking for the lost reading message on the first page
 on:
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 14
+      max-parallel: 12
       matrix:
         include:
           - { profile: person-shape, scale: 100, machine: 1 }
@@ -20,14 +20,12 @@ jobs:
           - { profile: person-shape, scale: 100, machine: 4 }
           - { profile: person-shape, scale: 100, machine: 5 }
           - { profile: person-shape, scale: 100, machine: 6 }
+          - { profile: person-shape, scale: 100, machine: 7 }
+          - { profile: person-shape, scale: 100, machine: 8 }
+          - { profile: person-shape, scale: 100, machine: 9 }
           - { profile: person-shape, scale: 125, machine: 1 }
           - { profile: person-shape, scale: 125, machine: 2 }
-          - { profile: person-shape, scale: 125, machine: 3 }
-          - { profile: large, scale: 125, machine: 1 }
-          - { profile: large, scale: 125, machine: 2 }
           - { profile: person-shape, scale: 150, machine: 1 }
-          - { profile: person-shape, scale: 150, machine: 2 }
-          - { profile: large, scale: 150, machine: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

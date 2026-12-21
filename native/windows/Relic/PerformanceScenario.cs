@@ -790,6 +790,7 @@ public sealed partial class MainWindow
                     ["upward_wheel_events"] = wheelEvents - beforeWheels,
                     ["reading_anchor"] = anchorObservation,
                     ["input"] = alreadyAtTop ? "Actual upward pointer wheel at the top boundary" : "ScrollViewer.ChangeView to the top" });
+                return; // temporary
             }
             record["history_top"] = await Boundary(false);
             record["observed_reading_anchor_cases"] = observedAnchorCases;
@@ -1003,7 +1004,14 @@ public sealed partial class MainWindow
                     await PerformanceYield(); presented.Hide();
                     await dialog.WaitAsync(TimeSpan.FromSeconds(10)); break;
                 case "scroll-history":
-                    await ExerciseHistoryScroll(step, record); break;
+                    for (var first = 1; first <= 30; first++) // temporary: the first older page after a fast turn, again and again
+                    {
+                        await Select(performanceManifest!["fixture"].Rows("orgs").Select(item => item.Text("id")).First(id => id != step.Text("org")));
+                        await WaitForMarkdown(); await PerformanceYield();
+                        record["first_page_round"] = first;
+                        await ExerciseHistoryScroll(step, record);
+                    }
+                    break;
                 default: throw new InvalidOperationException("Unknown performance action: " + kind);
             }
             await PerformanceYield(); await WaitForMarkdown();

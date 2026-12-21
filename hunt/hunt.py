@@ -16,6 +16,8 @@ while time.time() < end:
                     "--profile", profile, "--phase", phase], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try: errors = [str(e)[:240] for e in json.loads((out / phase / "responsiveness-report.json").read_text(encoding="utf-8"))["errors"]]
     except (OSError, ValueError) as error: errors = [repr(error)[:200]]
+    for extra in sorted((out / phase).glob("history-*.json")):
+        say("FIRST", file=extra.name, first=json.loads(extra.read_text(encoding="utf-8")).get("first_page_round"))
     if errors:
         crash = any("exited" in e for e in errors); died += crash; other += not crash
         try: beat = json.loads((out / phase / "heartbeat.json").read_text(encoding="utf-8"))
