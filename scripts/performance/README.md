@@ -116,9 +116,11 @@ cover transient success, persistent failure, and the unchanged non-Windows path.
 
 Resource gates are fixed before the baseline: peak RSS <= 1 GiB, peak threads
 <= 160. After exhaustive actions have warmed the content, three consecutive
-30-second median windows must not grow by more than 32 MiB each (memory) or
-4 threads each (threads). These limits detect sustained growth rather than a
-single normal cache allocation. In `switch-chats`, the medians of the four
+30-second windows must not grow by more than 32 MiB each (the lowest RSS of
+each) or 4 threads each (their medians). These limits detect sustained growth
+rather than a single normal cache allocation: loading a chat of 5,485 messages
+takes 100 to 200 MiB for some seconds and gives them back, and where that fell
+between two windows their medians rose without a leak. In `switch-chats`, the medians of the four
 50-switch blocks may not rise by more than 32 MiB (RSS) or two threads from any
 block to a later one, also after a fall. A fall alone does not fail: Windows
 retires idle loader and RPC threads about a minute after startup, and .NET

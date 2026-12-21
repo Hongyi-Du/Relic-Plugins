@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -13,6 +14,7 @@ namespace Relic.Core;
 // An item that is read again unchanged now keeps its object, and each of these is worked out once.
 public sealed class ChatItem
 {
+    private static readonly JsonWriterOptions AsItIs = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private Facts? facts; private string? identity;
 
     public ChatItem(JsonNode? node)
@@ -28,7 +30,7 @@ public sealed class ChatItem
     public DateTimeOffset? Time => Read.Time;
     public double Estimate => Read.Estimate;
     // What the item says, as a short text: a row whose item keeps it does not have to be drawn again.
-    public string Identity => identity ??= Digest(Node);
+    public string Identity => identity ??= Digest(Json(Node));
 
     // Consecutive messages of one sender to the same members, at most three minutes apart, share one heading.
     public bool Continues(ChatItem? previous) => previous is { Type: "message" } && Type == "message" && !previous.Read.Threaded
@@ -40,7 +42,15 @@ public sealed class ChatItem
     {
         var known = new Dictionary<string, ChatItem>(shown.Count, StringComparer.Ordinal);
         foreach (var item in shown) known[item.Id] = item;
-        return rows.Select(row => known.TryGetValue(row.Text("id"), out var item) && JsonNode.DeepEquals(item.Node, row) ? item : new ChatItem(row)).ToArray();
+        return rows.Select(row => known.TryGetValue(row.Text("id"), out var item) && JsonNode.DeepEquals(item.Node, row) ? item : Own(row)).ToArray();
+    }
+
+    // An item of an answer with a copy of its own. A node holds on to the whole answer it came in, and a chat that gets
+    // its messages one by one would keep an answer of 200 messages for each of them.
+    private static ChatItem Own(JsonNode? row)
+    {
+        var json = Json(row);
+        return new ChatItem(JsonNode.Parse(json)) { identity = Digest(json) };
     }
 
     // Both lists in the order of the chat. For an item in both, the newer list's counts.
@@ -77,10 +87,12 @@ public sealed class ChatItem
         }
     }
 
-    private static string Digest(JsonNode? node)
+    private static ReadOnlySpan<byte> Json(JsonNode? node)
     {
         var text = new ArrayBufferWriter<byte>(1024);
-        using (var writer = new Utf8JsonWriter(text)) node?.WriteTo(writer);
-        return Convert.ToHexString(SHA256.HashData(text.WrittenSpan).AsSpan(0, 16));
+        using (var writer = new Utf8JsonWriter(text, AsItIs)) if (node == null) writer.WriteNullValue(); else node.WriteTo(writer);
+        return text.WrittenSpan;
     }
+
+    private static string Digest(ReadOnlySpan<byte> json) => Convert.ToHexString(SHA256.HashData(json).AsSpan(0, 16));
 }
