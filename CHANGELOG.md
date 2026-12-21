@@ -10,6 +10,10 @@
   - **中文的名字、标题和按钮用对了字体，也不再因此卡住窗口。** 以前中等粗细的中文，Windows 是拿微软雅黑细体描粗来画的，比设计稿细，
     字距也更宽。这个细体没有预先加载，每个字第一次出现时，窗口都要等硬盘：在慢硬盘上，第一次打开「关于」页最长停 0.9 秒。现在改用
     App 启动时就加载好的粗体。
+- **A long group chat shows all of its notices.** Scrolling back through a chat of more than 200 messages skipped the
+  notices that fell between two pages, and never showed the first ones: who founded the organization and who joined it.
+  - **长的群聊不再漏掉通知。** 群聊超过 200 条、往上翻旧消息时，夹在两页之间的通知以前不显示，最早那些（谁创建了组织、谁加入）也
+    一直看不到。现在每条都在。
 - **Relic stays quick as its history grows.** The store kept every message, event and tool call without an index, so each
   look at one organization went through all of them, and the App did so once a second only to see whether anything had
   changed. They are looked up now. With 100,000 tool calls and 56,000 events, about two months of work, opening a small
