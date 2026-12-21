@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 from . import gui_receipt, runner
+from .desktop import WAITS_AFTER, waits_note
 from .gui_receipt import capture, marker, payload, receipt_matches
 
 
@@ -487,6 +488,32 @@ def note_own_host(store, session_id):
     return None
 
 
+# Claude Code's registry says "waiting" while a turn has stopped on something only the person can give in the app, with
+# what in waitingFor and since when in statusUpdatedAt (milliseconds). Measured 2026-12-21 on the Claude Code the desktop
+# app ships (2.1.353), run the way the app runs it: "permission prompt" for an approval, "input needed" for a question,
+# the time unchanged while it waits, and "busy" again as soon as it is answered.
+WAITS_FOR = {"permission prompt": "waitingOnApproval"}  # named like the Codex app's flags; anything else: an answer
+WAITS_POLL = 10  # seconds between looks at the session while a turn Relic started runs
+
+
+def in_turn(record):
+    """A turn is running in the session, or has stopped to wait for the person: a wake-up waits for its end and never
+    interjects."""
+    return record.get("status") in ("busy", "waiting")
+
+
+def busy_text(record, label, now=None):
+    """Why the session takes no prompt now; once its turn has waited for the person for WAITS_AFTER, also what for,
+    since when and in which session (desktop.WAITS), so that wake can tell them."""
+    text = "%s %s (a turn is running)" % (label, gui_receipt.DESKTOP_BUSY)
+    since = record.get("statusUpdatedAt")
+    if record.get("status") == "waiting" and isinstance(since, (int, float)):
+        if (time.time() if now is None else now) - since / 1000 >= WAITS_AFTER:
+            flag = WAITS_FOR.get(record.get("waitingFor"), "waitingOnUserInput")
+            text += waits_note([flag], since / 1000, record.get("name") or label)
+    return text
+
+
 def not_started(record):
     """A Desktop session's process that the app started as a spare and has not run a turn in yet (registry "spare",
     cleared at its first turn): it queues what reaches its inbox and starts no turn until the app drives one. Seen
@@ -569,9 +596,8 @@ def inbox_route(request, config, folder, writer=None):
                                              "spare); nothing was sent" % request.get("expected"))
         idle.absent = True  # its inbox would only queue the message: the app starts it first (relay_route)
         raise idle
-    if record.get("status") == "busy":
-        busy = TransportError("unavailable", "%s %s (a turn is running); nothing was sent" % (
-            request.get("expected"), gui_receipt.DESKTOP_BUSY))
+    if in_turn(record):
+        busy = TransportError("unavailable", busy_text(record, request.get("expected")) + "; nothing was sent")
         busy.busy = True  # wait for the session, never the CLI router
         raise busy
     send_user(record, payload(request), request.get("expected"), writer)
@@ -650,7 +676,7 @@ def relay_session(store, request, records):
     pool = next((tier for tier in tiers if tier), [])
     if not pool:
         return None
-    free = [record for record in pool if record.get("status") != "busy" and not hold(store, record["sessionId"])]
+    free = [record for record in pool if not in_turn(record) and not hold(store, record["sessionId"])]
     if free:
         return max(free, key=lambda record: record.get("updatedAt") or 0)
     error = TransportError("unavailable", "the Desktop session that would start %s %s; nothing was sent" % (
@@ -683,7 +709,7 @@ def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, c
     deadline, idle_since, record = clock() + RELAY_WAIT, None, None
     while True:
         record = live_session(request.get("carrier"), request.get("expected"))
-        if record is None or record.get("status") == "busy" or not_started(record):
+        if record is None or in_turn(record) or not_started(record):
             idle_since = None
         elif idle_since is None:
             idle_since = clock()
@@ -778,6 +804,22 @@ def _expire(store, carrier, now):
             pass
 
 
+def tell_waiting(store, request, told=None):
+    """Tell the person when the turn that took this request has stopped to wait for them. Only the runner that follows
+    the turn can: the seat's next wake-up waits for this one (hold) and never looks at the session. Returns what they
+    were told, to pass in at the next look: the same wait is not told twice."""
+    try:
+        record = live_session(request["carrier"], request["expected"])
+        text = busy_text(record, request["expected"]) if record is not None else ""
+        if text != told and record is not None and record.get("status") == "waiting":
+            from . import wake
+            if wake.tell_waits(store, request["org_id"], request["member"], text):
+                return text
+    except Exception:  # as in wake.tell_waits: the wait for the turn goes on
+        pass
+    return told
+
+
 def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, timeout=3600, sleep=time.sleep, clock=time.monotonic):
     seat = org["members"][member]
     carrier = seat.get("carrier")
@@ -811,7 +853,7 @@ def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, t
         raise TransportError("unknown", "router failed; inspect local delivery proof before retrying", True) from None
     if outcome in ("refused", "unavailable"):
         raise TransportError(outcome, "native target/capability absent or send refused; no CLI reviewer fallback")
-    deadline = clock() + timeout
+    deadline, looked, told = clock() + timeout, clock(), None
     while True:
         receipt = _read(folder / "receipt.json")
         if receipt_matches(receipt, request):
@@ -820,6 +862,8 @@ def run_turn(store, org, member, config, prompt, new, cwd, route_message=None, t
             return carrier, "", False, None  # the session took the request and ended its turn; no reply to quote
         if clock() >= deadline:
             raise TransportError(outcome, "no matching GUI Stop receipt; not complete and not sent again (nonce %s)" % request["nonce"], True)
+        if clock() - looked >= WAITS_POLL:
+            looked, told = clock(), tell_waiting(store, request, told)
         sleep(1)
 
 

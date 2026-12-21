@@ -19,6 +19,7 @@ their writers as its message (forwarded by the person when the ChatGPT app hides
 receipt.
 """
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -92,12 +93,12 @@ def run_desktop_new(store, org, member, config, prompt, new, cwd, takeover_wait=
         sleep(15)
 
 
-def run_in_desktop(app, thread, prompt, load=False):
+def run_in_desktop(app, thread, prompt, waits, load=False):
     """The chat is open in the Codex desktop app (with load, one the app knows and loads for the turn): the app runs
     the turn there, and the runner follows it. Once the prompt may have reached the app it is never sent again, so a
     turn that fails there is reported in the receipt instead of being retried (a retry would send the same prompt a
-    second time)."""
-    reply, failed = desktop.run_turn(app, thread, prompt, load=load)
+    second time). waits tells the person when the turn stops there on something only they can give."""
+    reply, failed = desktop.run_turn(app, thread, prompt, load=load, waits=waits)
     if failed:
         reply = "The turn ended as failed in the Codex desktop app; the prompt was delivered and is not sent again. " + reply
     return "codex:" + thread, reply, False, None
@@ -119,6 +120,7 @@ def desktop_state(app, thread):
 
 def run_codex(store, org, member, config, prompt, new, cwd, connect=desktop.connect):
     seat = org["members"][member]
+    waits = functools.partial(wake.tell_waits, store, org["id"], member)
     if not new and seat.get("harness") == "codex" and codex_parent(seat.get("carrier")):
         # a Codex subagent with a seat of its own ("codex:<session>/<agent>"): only the session that spawned it can
         # give it input (the desktop app refuses direct input to multi-agent v2 sub-agents); nothing is started
@@ -135,7 +137,7 @@ def run_codex(store, org, member, config, prompt, new, cwd, connect=desktop.conn
         app = connect()
         if app is None or not open_in_desktop(app, thread):
             raise desktop.DesktopError("Open the existing chat in the desktop app; no CLI app-server fallback was started.")
-        return run_in_desktop(app, thread, prompt)
+        return run_in_desktop(app, thread, prompt, waits)
     exe = runner.find_codex()
     if not exe:
         raise RuntimeError("Codex CLI not found (the Codex app installs one; set CODEX_CLI_PATH if it is elsewhere).")
@@ -146,14 +148,14 @@ def run_codex(store, org, member, config, prompt, new, cwd, connect=desktop.conn
     app = connect() if held and gui else None
     state = desktop_state(app, held) if app else None
     if state not in (None, desktop.NOT_LOADED):
-        return run_in_desktop(app, held, prompt)
+        return run_in_desktop(app, held, prompt, waits)
     if state == desktop.NOT_LOADED:
         # The app knows the chat but has not loaded it: it loads the chat for this turn, so the chat and the
         # subagents it spawns stay in the app's one process. A runner app-server cannot reach a subagent thread the
         # app holds, nor can anyone else give that subagent input (2026-11-16, Learning's astra-systems-lead).
         # When the app takes nothing (a terminal session holds the chat, say), the runner tries, as before.
         try:
-            return run_in_desktop(app, held, prompt, load=True)
+            return run_in_desktop(app, held, prompt, waits, load=True)
         except desktop.Uncertain:
             raise  # the app may have it: never sent twice
         except desktop.DesktopError as error:
@@ -195,7 +197,7 @@ def run_codex(store, org, member, config, prompt, new, cwd, connect=desktop.conn
         if held and gui and wake.IN_USE in str(error):
             app = app or connect()
             if app and open_in_desktop(app, held):
-                return run_in_desktop(app, held, prompt)
+                return run_in_desktop(app, held, prompt, waits)
         if held and not gui and wake.IN_USE in str(error):
             raise RuntimeError(str(error) + "; surface=cli will not inject into GUI. Release the writer or use a fresh CLI session.") from None
         raise

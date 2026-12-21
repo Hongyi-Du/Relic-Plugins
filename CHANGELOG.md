@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Relic tells you when a desktop member waits for you.** When a member's session in the Claude desktop app stopped on
+  an approval or a question, Relic took it for one that could take a prompt, wrote the next wake-up in behind the prompt
+  and told nobody. Now it counts as busy: messages to it are queued, and once it has waited a minute you get one message
+  saying which session, since when and for what. For a Codex chat you got that message only when a later wake-up found it
+  waiting; a turn Relic had started itself could wait for up to six hours without a word. Now you hear of that one too.
+  - **桌面版成员等你处理时，Relic 会告诉你。** 成员在 Claude 桌面版里的会话停在等你批准或等你回答时，Relic 以前当它能收消息，把下一次
+    叫醒塞到弹窗后面，也不告诉任何人。现在这样的会话算作在忙：发给它的消息先排队；等满一分钟，你会收到一条消息，说明是哪个会话、
+    从什么时候起、在等什么。Codex 聊天以前只有后来的叫醒碰上它在等，你才会收到这条消息；Relic 自己开的回合停住了，最长六小时都没人
+    告诉你，现在也会告诉你。
 - **A seat's Desktop session titled otherwise can be started again.** When a Claude Desktop seat's session is not
   running, a member's live Desktop session starts it, and it was asked to find it by the title
   `<organization> · <member>`. A session that kept another title (one started for a task and seated afterwards) was

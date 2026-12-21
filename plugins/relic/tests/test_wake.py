@@ -341,6 +341,22 @@ class Wake(unittest.TestCase):
         self.finish("cody", waiting(1794960000))  # a new wait is told again
         self.assertEqual(len(told()), 2)
 
+    def test_a_claude_session_that_waits_for_the_person_is_reported_as_one(self):
+        os.environ["RELIC_LANG"] = "en-US"
+        waiting = claude_desktop.busy_text({"status": "waiting", "waitingFor": "input needed", "name": "Bench · cody",
+                                            "statusUpdatedAt": 1794953295000}, "Bench · cody")
+        self.store.send(LEAD, ["cody"], "please review")
+        for _ in range(3):  # met again at every retry
+            self.assertEqual(self.dispatch(), ["cody"])
+            self.assertEqual(self.finish("cody", waiting), wake.GAP)
+            self.t += wake.GAP + wake.QUIET + 1
+        with self.store.db() as db:
+            [note] = [r[0] for r in db.execute("SELECT body FROM messages WHERE sender='relic' AND recipients=?",
+                                               ('["human"]',))]
+        self.assertIn('cody\'s Claude session "Bench · cody" has been waiting for you in the Claude desktop app', note)
+        self.assertIn("(an answer)", note)
+        self.assertIn("22:08Z", note)
+
     def test_inbox_finds_a_message_behind_many_for_others(self):
         for n in range(21):
             self.store.send(LEAD, ["ana"], "for ana %d" % n)
