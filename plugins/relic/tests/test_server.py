@@ -32,7 +32,7 @@ QUICK = 5.0  # seconds within which a call is answered while somebody else waits
 class Server:
     """One server.py process with a reader thread, so its replies may come in any order."""
 
-    def __init__(self, script, home):
+    def __init__(self, script, home, *options):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("RELIC_", "CODEX_", "CLAUDE_"))
                and k not in ("CLAUDECODE", "PLUGIN_ROOT")}
         env.update(RELIC_HOME=str(home), RELIC_ORG_HOME=str(home / "organization"),
@@ -40,7 +40,7 @@ class Server:
                    PYTHONDONTWRITEBYTECODE="1")
         self.errors = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).with_name("server_fixture.py")),
-                                      str(script)], stdin=subprocess.PIPE,
+                                      str(script), *options], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.errors, text=True, encoding="utf-8",
                                      env=env, creationflags=creation_flags())
         self.lines, self.seen, self.closed, self.seq = queue.Queue(), [], False, 0
@@ -132,7 +132,7 @@ class SharedServer(unittest.TestCase):
         self.home = Path(self.tmp.name) / "relic"
         self.server = self.start(ROOT / "server.py", self.home)
 
-    def start(self, script, home):
+    def start(self, script, home, *options):
         """A server with an organization of three members: the lead and its subagents ana and bob."""
         # Arrange each private store before starting its server. Formation performs
         # many SQLite commits on Windows; it is not a concurrent-response latency
@@ -143,7 +143,7 @@ class SharedServer(unittest.TestCase):
         store.join(BOB, org, "bob")
         with store.change(org) as (record, _):
             record["auto_wake"] = False
-        server = Server(script, home)
+        server = Server(script, home, *options)
         self.addCleanup(server.close)
         server.reply(server.request("initialize", {"protocolVersion": "2025-06-18"}), 20)
         return server
@@ -159,6 +159,16 @@ class SharedServer(unittest.TestCase):
         self.assertIn("the answer is 42", s.text(waiting))  # and the wait ends once the message is there
         self.assertLess(time.monotonic() - started, WAIT / 2)
         self.assertIn("No unread messages.", s.text(s.tool("inbox", LEAD)))  # the wait marked it read
+
+    def test_messages_a_wait_just_delivered_are_not_read_a_second_time(self):
+        """A client can ask again the moment it has the message, before the server has marked it read (2026-12-20: the
+        test above failed that way once on a CI machine)."""
+        s = self.start(ROOT / "server.py", Path(self.tmp.name) / "relic-slow", "slow-ack")
+        waiting = s.tool("inbox", LEAD, wait=WAIT)
+        s.waiter(waiting, "ready")
+        s.text(s.tool("message", ANA, to=["lead"], body="the answer is 42"))
+        self.assertIn("the answer is 42", s.text(waiting))
+        self.assertIn("No unread messages.", s.text(s.tool("inbox", LEAD)))
 
     def test_members_can_wait_at_the_same_time(self):
         s = self.server
