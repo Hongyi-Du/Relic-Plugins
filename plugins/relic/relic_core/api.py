@@ -7,7 +7,7 @@ subagent making the call. Agents never need to pass it themselves.
 import os
 import time
 
-from . import slack, wake
+from . import alpha, slack, wake
 from .context import render, render_above, render_below, render_messages, render_seats
 from .store import OrgError
 
@@ -174,7 +174,7 @@ TOOLS = [
          "Reflect on friction you saw: what went wrong between members, what would prevent it next time.",
          {"op": {"enum": ["open", "close", "reflect"]}, "title": S, "participants": SL, "episode_id": S,
           "outcome": S, "summary": S, "evidence": SL, "body": S, "org": SEAT}, ["op"]),
-    tool("protocol", "Organization protocols. op=propose: weak {title, rationale, guidance, trigger, scope?, evidence} is "
+    tool("protocol", alpha.tool_description("Organization protocols. op=propose: weak {title, rationale, guidance, trigger, scope?, evidence} is "
          "shared guidance; strong {title, rationale, episode_id (closed, reflected), rules: [rule]} is enforced on tool "
          "calls by the hook. A strong protocol with a check rule (a judgment program of yours) also needs "
          "summary_for_person; it takes effect by the organization's vote alone and is then copied to the person, who "
@@ -189,7 +189,7 @@ TOOLS = [
          "op=use {protocol_id, outcome: followed|deviated|inapplicable, note} reports actual use. op=list; with "
          "protocol_id (P3, or <org id>/P3 from above), that protocol in full: its rules' code and examples, its note "
          "for the person, votes. Where the person has locked the protocols, propose and vote are refused (use and list "
-         "still work).",
+         "still work)."),
          {"op": {"enum": ["propose", "vote", "use", "list"]}, "title": S, "rationale": S,
           "strength": {"enum": ["weak", "strong"]}, "guidance": S, "trigger": S, "scope": S, "evidence": SL,
           "episode_id": S, "rules": {"type": "array", "items": RULE},
@@ -280,6 +280,31 @@ TOOLS = [
          {"op": {"enum": ["search", "history", "thread", "channels"]}, "query": S, "channel": S, "ts": S,
           "limit": {"type": "integer"}, "cursor": S, "oldest": S, "latest": S, "org": SEAT}, ["op"]),
 ]
+# [Alpha rules] Advertise only the single team's tools, with the actual operations for this phase.
+if alpha.on():
+    TOOLS = [t for t in TOOLS if t["name"] in ("status", "message", "inbox", "work", "episode", "protocol", "review")]
+    for entry in TOOLS:
+        fields = entry["inputSchema"]["properties"]
+        fields.pop("org", None)
+        if entry["name"] == "status":
+            entry["description"] = alpha.replace_once(
+                entry["description"], " With org: an organization below yours as seen from above, or one above yours, read-only.", "")
+            if alpha.frozen():
+                entry["description"] = alpha.replace_once(entry["description"], " proposals to vote on,", "")
+                entry["description"] = alpha.replace_once(entry["description"], " reflection due,", "")
+        elif entry["name"] == "review":
+            entry["description"] = alpha.replace_once(entry["description"], "Calls strong protocols", "Calls protocols")
+        elif entry["name"] == "protocol":
+            fields.pop("inherit")
+            fields.pop("downward")
+            fields["rules"]["items"] = dict(RULE, description=alpha.rule_description(RULE["description"]))
+            summary = fields["summary_for_person"]
+            summary["description"] = alpha.replace_once(summary["description"], "when it blocks or sends a call for review.",
+                                                        "when it returns deny or review.")
+            if alpha.frozen():
+                fields["op"] = {"enum": ["use", "list"]}
+                entry["inputSchema"]["properties"] = {k: fields[k] for k in ("op", "protocol_id", "outcome", "note", "actor")}
+
 SEATED_ONLY = {"inbox", "episode", "review", "trajectory", "slack", "research"}  # org names a seat of the caller
 KNOWN = {t["name"] for t in TOOLS}
 
@@ -315,7 +340,22 @@ def actor_of(args, meta=None, store=None):
     thread = thread or os.getenv("CODEX_THREAD_ID")  # Codex desktop names the thread in the server's environment
     if thread:
         return "codex:" + str(thread)
-    return seat_actor(store) or os.getenv("RELIC_ACTOR") or "local"
+    return seat_actor(store) or env_seat_actor(store) or os.getenv("RELIC_ACTOR") or "local"
+
+
+def env_seat_actor(store):
+    """[OrgBench integration] A host that starts each member with its own Relic server names the seat in that server's
+    environment (RELIC_ORG, RELIC_MEMBER, as for the hooks): a call that comes without the hook's actor stamp is then
+    the seat's current carrier's. Only with RELIC_ENV_SEAT_ACTOR=1."""
+    if os.getenv("RELIC_ENV_SEAT_ACTOR") != "1" or store is None:
+        return None
+    org_id, member = os.getenv("RELIC_ORG"), os.getenv("RELIC_MEMBER")
+    if not (org_id and member):
+        return None
+    try:
+        return ((store.get(org_id).get("members") or {}).get(member) or {}).get("carrier") or None
+    except Exception:
+        return None
 
 
 def call(store, name, args, meta=None):
@@ -379,6 +419,10 @@ def seated(store, name, args, actor):
 
 
 def handle_call(store, name, args, actor):
+    if alpha.on():  # [Alpha rules]
+        if os.getenv("RELIC_SEAT") or name in ("panel", "group") or args.get("org"):
+            raise OrgError("This experiment supports a single team without the Relic App or hierarchy.")
+        store.experiment_seat(actor)
     actor = seated(store, name, args, actor)
     if name == "create":
         if store.approval_needed(actor, "create"):

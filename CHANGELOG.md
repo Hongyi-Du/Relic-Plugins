@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Alpha protocol trials keep approvals within a task.** Frozen books reject changes through member and App controls.
+  Checks record violations at any blocking probability, and a retry keeps the same draw until a successful edit.
+  Fail-closed hooks refuse and log failed tool checks when configured.
+
 - **Chats open faster.** The App builds the rows of a list in rounds, and every round waited for the next frame to be
   drawn. The rounds in between now run whenever the window has nothing else to do; clicks and keys still go first. In the
   same test on the same slow machines a chat opens in 11% less time, and the largest group chat, with 5,485 messages, in

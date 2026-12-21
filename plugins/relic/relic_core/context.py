@@ -2,6 +2,7 @@
 import json
 import time
 
+from . import alpha
 from .store import (REPLY, WAY_PAST, away_note, has_check, is_relic_tool, language_name, leaders, leads,
                     relic_only)
 
@@ -57,7 +58,12 @@ def pause_lines(store, org, member):
 
 def _stops_calls(protocol):
     """Whether a protocol has a strong rule on tool calls (a rule on Reply judges the reply instead)."""
-    return protocol.get("strength") == "strong" and any(r.get("tools") != [REPLY] for r in protocol.get("rules") or [])
+    return alpha.binds(protocol) and any(r.get("tools") != [REPLY] for r in protocol.get("rules") or [])
+
+
+def _alpha_body(protocol):
+    """[Alpha rules] A protocol as members read it: its text, the same whatever its strength or alpha is."""
+    return ". When: %s. Guidance: %s" % (protocol["trigger"], protocol["guidance"])
 
 
 def _relic_only(patterns):
@@ -125,6 +131,7 @@ def _governance(org):
 
 SHORTENED = ("(This context is shortened to fit: protocol op=list protocol_id=<P#> gives a protocol in full, protocol "
              "op=list lists them all, and status shows the rest.)")
+ALPHA_SHORTENED = "(Organization context cut here: read it in full with status.)"
 READ_IN_FULL = " ... (in full: protocol op=list protocol_id=%s)"
 ROSTER_NAMES = 60  # members named in a shortened context; status lists them all
 MIN_BODY = 60  # a protocol shortened to fit keeps at least this much of its text, or only its title
@@ -139,7 +146,7 @@ def render(store, org, member, unread_count=None, full=True, budget=None):
     lines = _lines(store, org, member, unread_count, full)
     if budget is None:
         return "\n".join(line["text"] for line in lines)
-    return _fit(lines, budget)
+    return _fit(lines, budget, ALPHA_SHORTENED if alpha.on() else SHORTENED)
 
 
 def _line(text, kind="core", **more):
@@ -192,13 +199,13 @@ def _fit_protocols(protocols, room):
     return chosen
 
 
-def _fit(lines, budget):
+def _fit(lines, budget, shortened=SHORTENED):
     whole = "\n".join(line["text"] for line in lines)
     if len(whole) <= budget:
         return whole
     for rank in sorted({line["drop"] for line in lines if line["kind"] == "extra"}):  # what status shows, least needed first
         kept = [line["text"] for line in lines if not (line["kind"] == "extra" and line["drop"] <= rank)]
-        text = "\n".join(kept + [SHORTENED])
+        text = "\n".join(kept + [shortened])
         if len(text) <= budget:
             return text
     lines = [line for line in lines if line["kind"] != "extra"]
@@ -208,7 +215,7 @@ def _fit(lines, budget):
                 if line["kind"] != "protocol"]
         more = ("(%d more protocols in effect here are not listed for lack of room: protocol op=list lists them.)"
                 % len(protocols))
-        room = budget - sum(len(t) + 1 for t in rest) - len(SHORTENED) - len(more) - 1
+        room = budget - sum(len(t) + 1 for t in rest) - len(shortened) - len(more) - 1
         chosen = _fit_protocols(protocols, room) if protocols else {}
         if len(chosen) == len(protocols) or short:
             break
@@ -223,9 +230,9 @@ def _fit(lines, budget):
     if len(chosen) < len(protocols):
         out.append("(%d more protocols in effect here are not listed for lack of room: protocol op=list lists "
                    "them.)" % (len(protocols) - len(chosen)))
-    out.append(SHORTENED)
+    out.append(shortened)
     text = "\n".join(out)
-    return text if len(text) <= budget else text[:max(0, budget - len(SHORTENED) - 1)] + "\n" + SHORTENED
+    return text if len(text) <= budget else text[:max(0, budget - len(shortened) - 1)] + "\n" + shortened
 
 
 def _lines(store, org, member, unread_count, full):
@@ -266,7 +273,7 @@ def _lines(store, org, member, unread_count, full):
     elif not org.get("pause"):
         add("Auto-wake is off in this organization%s: a message to a member here starts no turn; its recipient "
             "reads it at its next tool call or its next turn of its own. If an answer is needed soon, tell "
-            "the person that auto-wake is off here." % _off_text(store.switched_off(org)))
+            "the person that auto-wake is off here." % ("" if alpha.frozen() else _off_text(store.switched_off(org))))
     keep = _drive_line(org, member, above)
     if keep:
         add(keep)
@@ -324,11 +331,15 @@ def _lines(store, org, member, unread_count, full):
             "person forwards each one in the Relic App and it comes back as its message. A claude-chat "
             "member reads its messages with inbox when it is working." % ", ".join(chats))
     active = [p for p in org["protocols"].values() if p["status"] == "active"]
+    book_start = len(lines)
     if active:
         add("Active protocols (organization-owned; they outlive any one member):")
         for p in active:
             source = ", issued by %s" % p["issued_by"]["name"] if p.get("issued_by") else ""
-            if p["strength"] == "weak":
+            if alpha.on():
+                head = "- %s v%d%s %s" % (p["id"], p["version"], source, p["title"])
+                lines.append(_protocol_line(p["id"], head, _alpha_body(p), True))
+            elif p["strength"] == "weak":
                 lines.append(_protocol_line(p["id"], "- %s v%d [weak%s] %s." % (p["id"], p["version"], source,
                                                                                 p["title"]),
                                             " When: %s. Guidance: %s" % (p["trigger"], p["guidance"]), False))
@@ -336,6 +347,12 @@ def _lines(store, org, member, unread_count, full):
                 lines.append(_protocol_line(p["id"], "- %s v%d [strong, enforced%s] %s:" % (
                     p["id"], p["version"], source, p["title"]), " " + "; ".join(_rule_text(r) for r in p["rules"]),
                     True))
+    book_lines = lines[book_start:] if alpha.on() else []
+    if book_lines:
+        del lines[book_start:]
+    if alpha.frozen():
+        add(alpha.FIXED + " Record protocol use with protocol op=use (followed, deviated or inapplicable).")
+    elif active:
         add("When one of these shaped your work, or you chose not to follow it, record it once with protocol "
             "op=use (followed, deviated or inapplicable). That is how the organization learns which protocols "
             "help and which to revise or retire.")
@@ -362,8 +379,12 @@ def _lines(store, org, member, unread_count, full):
     lock = store.protocol_lock(org)
     if lock:
         add(store.lock_text(lock))
-    if any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
-        add(WAY_PAST)
+    if alpha.frozen() or any(_stops_calls(p) for p in active) or any(_stops_calls(p) for _, p in inherited):
+        past = WAY_PAST
+        if alpha.on():
+            past = alpha.replace_once(past, "A strong rule stops one call", "A protocol that blocks a call stops only that call")
+            past = alpha.replace_once(past, " (their auto-wake brings them)", "")
+        add(past)
     for text in pause_lines(store, org, member):
         add(text)
     try:  # an organization with research results: where its memory is
@@ -373,10 +394,14 @@ def _lines(store, org, member, unread_count, full):
         research_line = ""
     if research_line:
         add(research_line, "extra", drop=4)
-    for ref, title, kinds, latest in store.check_trouble(org):
+    for ref, title, kinds, latest in ([] if alpha.frozen() else store.check_trouble(org)):
         if time.time() - latest < RECENT_TROUBLE:
-            add("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
-                "blocked as its on_error says. %s" % (
+            trouble = ("The check program of %s '%s' has failed (%s; latest %s UTC): calls it covers are allowed or "
+                       "blocked as its on_error says. %s")
+            if alpha.on():
+                trouble = alpha.replace_once(trouble, "calls it covers are allowed or blocked as its on_error says.",
+                                             "on_error deny uses the protocol's blocking probability.")
+            add(trouble % (
                     ref, title, ", ".join("%s x%d" % (k, n) for k, n in sorted(kinds.items())),
                     time.strftime("%Y-%m-%d %H:%M", time.gmtime(latest)),
                     "Protocols are locked: tell the person." if lock else
@@ -386,7 +411,7 @@ def _lines(store, org, member, unread_count, full):
         add("Retired by the person (they no longer bind anyone here; do not propose them again as they were): "
             + "; ".join("%s '%s' (%s)" % (ref, title, when[:10]) for ref, title, when in gone))
     pending = [p for p in org["protocols"].values() if p["status"] == "proposed" and member not in p["votes"]
-               and not lock]   # a lock holds proposals as they are: nobody votes on them until it is lifted
+               and not lock and not alpha.frozen()]   # a lock holds proposals as they are: nobody votes on them until it is lifted
     for p in pending[:PENDING_SHOWN]:
         add("Proposal awaiting your vote: %s '%s' by %s (%s)." % (p["id"], p["title"], p["author"], p["strength"])
             + (" It runs a check program: read its code and examples with protocol op=list protocol_id=%s "
@@ -426,7 +451,7 @@ def _lines(store, org, member, unread_count, full):
         add("Your private notes: " + " | ".join(seat["notes"][-5:]), "extra", drop=6)
     if unread_count:
         add("You have %d unread message(s); call the inbox tool." % unread_count)
-    return lines
+    return lines + book_lines
 
 
 def render_messages(messages):

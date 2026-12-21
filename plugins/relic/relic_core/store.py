@@ -23,7 +23,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import checker
+from . import alpha, checker
 from . import paths as path_rules
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -619,6 +619,26 @@ def harness_of(actor):
 # ({command, ...} like Bash): it counts as Bash, or a rule on Bash would not see a command run there (2026-12-20).
 # --------------------------------------------------------------------------
 SHELL_TOOLS = {"Bash", "PowerShell", "exec_command", "shell", "local_shell", "container.exec", "unified_exec"}
+# [OrgBench integration] Tools of another MCP server that stand for a shell command or a file write, named by the host
+# that starts the members: RELIC_TOOL_ALIASES = {"mcp__env__run": ["Bash", "command"], "mcp__env__write_file":
+# ["Write", "path"]} (tool -> Relic tool, the input field holding the command or the path). Rules written for Bash or
+# Write then cover them, and rules naming the original tool still match (ALIAS_NAMES).
+try:
+    ORGBENCH_ALIASES = {k: (str(v[0]), str(v[1])) for k, v in json.loads(os.environ.get("RELIC_TOOL_ALIASES") or "{}").items()}
+except (ValueError, TypeError, AttributeError, IndexError, KeyError):
+    ORGBENCH_ALIASES = {}
+ALIAS_NAMES = {}
+
+
+def no_member_checks(rules):
+    """[OrgBench integration] RELIC_MEMBER_CHECKS=0: a member's protocol cannot carry a check rule (without
+    RELIC_CHECK_SANDBOX its program runs on the host, outside the task's container). Rules the person issues are not
+    affected."""
+    if os.environ.get("RELIC_MEMBER_CHECKS") == "0" and any(
+            isinstance(rule, dict) and rule.get("effect") == "check" for rule in (rules or [])):
+        raise OrgError("Check rules are turned off in this organization; use deny, require_review or require_before.")
+for _src, (_dst, _field) in ORGBENCH_ALIASES.items():
+    ALIAS_NAMES.setdefault(_dst, set()).update({_src, _src.rsplit("__", 1)[-1] if _src.startswith("mcp__") else _src})
 PATCH_HEADERS = ("*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: ")
 
 
@@ -630,6 +650,10 @@ def patch_paths(patch):
 def normalize(tool, tool_input):
     """Map a harness-specific tool call to the shared vocabulary: (tool, input)."""
     tool_input = tool_input if isinstance(tool_input, dict) else {"value": tool_input}
+    if tool in ORGBENCH_ALIASES:  # [OrgBench integration] see ORGBENCH_ALIASES
+        relic, field = ORGBENCH_ALIASES[tool]
+        key = "command" if relic == "Bash" else "file_path"
+        return relic, dict(tool_input, **{key: str(tool_input.get(field) or "")})
     if tool in SHELL_TOOLS:
         cmd = tool_input.get("command", tool_input.get("cmd", ""))
         if isinstance(cmd, list):
@@ -708,6 +732,8 @@ def _validate_check(rule):
         raise OrgError("A check rule needs code: Python (standard library only) that defines check(call) and returns "
                        "{\"decision\": \"allow\" | \"deny\" | \"review\", \"reason\": \"...\"}.")
     if rule.get("on_error", "allow") not in checker.ON_ERROR:
+        if alpha.on():
+            raise OrgError("on_error must be allow or deny. With deny the protocol strength determines blocking.")
         raise OrgError("on_error is allow (the default: the call goes through when the program fails) or deny.")
     low, high = checker.EXAMPLES
     examples = rule.get("examples")
@@ -736,6 +762,9 @@ def person_summary(value):
     takes effect, in the person's language; a person who reads Chinese gets Chinese."""
     tag = person_language()
     if not isinstance(value, str) or not value.strip():
+        if alpha.on():
+            raise OrgError("Include summary_for_person in %s, describing the purpose and what the program judges."
+                           % language_name(tag))
         raise OrgError("A protocol with a check rule needs summary_for_person: a short note for the person, written in "
                        "%s, on what the protocol is for, what its check program judges and when it blocks a call. It "
                        "is copied to the person when the protocol takes effect." % language_name(tag))
@@ -750,12 +779,25 @@ def person_summary(value):
 
 def validate_rules(rules):
     if not isinstance(rules, list) or not rules:
+        if alpha.on():
+            raise OrgError("Every protocol needs at least one rule.")
         raise OrgError("A strong protocol needs at least one rule. Prose alone belongs in a weak protocol.")
     for rule in rules:
         if not isinstance(rule, dict) or set(rule) - RULE_FIELDS:
             raise OrgError("Unknown rule field. Allowed: " + ", ".join(sorted(RULE_FIELDS - {"code_sha256"})))
         if rule.get("effect") not in EFFECTS:
             raise OrgError("Rule effect must be deny, require_review, require_before or check.")
+        if alpha.on():  # [Alpha rules] validate everything used to match or explain a call
+            if "reason" in rule and not isinstance(rule["reason"], str):
+                raise OrgError("reason must be a string.")
+            if "before" in rule:
+                before = rule["before"]
+                if (rule["effect"] != "require_before" or not isinstance(before, dict)
+                        or set(before) - {"tools", "input_contains"} or not before.get("tools")):
+                    raise OrgError("Only require_before takes before (tools and optional input_contains).")
+                for key, items in before.items():
+                    if not isinstance(items, list) or not all(isinstance(v, str) and v.strip() for v in items):
+                        raise OrgError("before." + key + " must be a list of nonempty strings.")
         tools = rule.get("tools")
         if not isinstance(tools, list) or not tools or not all(isinstance(t, str) and t for t in tools):
             raise OrgError("Each rule needs tool name patterns, e.g. [\"Bash\"] or [\"Edit\", \"Write\"].")
@@ -809,11 +851,14 @@ TOOL_ALIASES = {"Bash": frozenset(SHELL_TOOLS), "Edit": frozenset({"apply_patch"
 
 
 def _tool_matches(patterns, tool):
-    names = {tool, short_tool(tool)} | TOOL_ALIASES.get(tool, frozenset())
+    names = {tool, short_tool(tool)} | TOOL_ALIASES.get(tool, frozenset()) | ALIAS_NAMES.get(tool, set())
     return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
 
 
 def _contains(needles, tool_input):
+    if alpha.on():  # [Alpha rules]
+        values = list(alpha.values(tool_input))
+        return all(any(n.casefold() in v for v in values) for n in needles)
     body = canonical(tool_input).casefold()
     return all(n.casefold() in body for n in needles)
 
@@ -968,6 +1013,9 @@ class Store:
                     if "paths" not in {r[1] for r in db.execute("PRAGMA table_info(activity)")}:
                         raise
 
+            if alpha.on():  # [Alpha rules] full matching input, separate from the display summary
+                db.execute("CREATE TABLE IF NOT EXISTS activity_input(id INTEGER PRIMARY KEY, body TEXT)")
+
     @contextlib.contextmanager
     def db(self):
         conn = sqlite3.connect(self.path, timeout=10)
@@ -983,7 +1031,10 @@ class Store:
         row = db.execute("SELECT body FROM orgs WHERE id=?", (org_id,)).fetchone()
         if not row:
             raise OrgError("Unknown organization " + str(org_id))
-        return json.loads(row[0])
+        org = json.loads(row[0])
+        if alpha.on():  # [Alpha rules]
+            self.validate_book(org)
+        return org
 
     def _save(self, db, org):
         org["revision"] = org.get("revision", 0) + 1
@@ -1043,6 +1094,8 @@ class Store:
             try:
                 org = load(org_id)
             except OrgError:
+                if alpha.on() or os.getenv("RELIC_FAIL_CLOSED") == "1":
+                    raise
                 continue
             seat = (org.get("members") or {}).get(member)
             # a seat beside the main one counts while the session carries it (an older plugin that knows only
@@ -1218,6 +1271,9 @@ class Store:
 
     def set_parent(self, org_id, parent_id):
         """The person places org_id under parent_id (None: on its own). Only the Relic App calls this."""
+        alpha.require_writable()
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Hierarchy is disabled in this single-organization experiment.")
         parent_id = parent_id or None
         org = self.get(org_id)
         parent = None
@@ -1461,6 +1517,7 @@ class Store:
 
     def dissolve(self, org_id, by=HUMAN):
         """End a formal organization: its sessions leave their seats there; its record stays."""
+        alpha.require_writable()
         return self._end(org_id, "dissolved", by)
 
     def _end(self, org_id, status, by):
@@ -1579,6 +1636,9 @@ class Store:
         """A subgroup for one piece of work, under parent (default: the organization the caller acts in), whose rules
         it inherits. Its members (default: every member of the first formal organization at or above parent) each
         take one more seat in it with the same session and name; leader leads it. No approval is needed."""
+        alpha.require_writable()
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Subgroups are disabled in this single-organization experiment.")
         org, me = self.require(actor)
         base, _ = self.split_actor(actor)
         under = self.find_org(parent) if parent else org
@@ -1631,6 +1691,7 @@ class Store:
         return self.close_group_as(group["id"], me)
 
     def close_group_as(self, group_id, by=HUMAN):
+        alpha.require_writable()
         group = self.get(group_id)
         if kind_of(group) != "subgroup":
             raise OrgError("Only a subgroup is closed; a formal organization is dissolved.")
@@ -1819,13 +1880,13 @@ class Store:
         self.join(actor, org["id"], member, role)
         return self.get(org["id"])
 
-    def found(self, name, purpose="", governance="leader"):
+    def found(self, name, purpose="", governance="leader", *, _book_id=None):
         """The human founds an organization from the Relic App; the first seat added becomes the leader."""
         if not name.strip():
             raise OrgError("Give the organization a name.")
         if governance not in ("leader", "peer"):
             raise OrgError("governance must be leader or peer.")
-        org = {"id": short_id("org_"), "name": name.strip(), "purpose": purpose, "governance": governance,
+        org = {"id": _book_id or short_id("org_"), "name": name.strip(), "purpose": purpose, "governance": governance,
                "leader": None, "founder": "human", "status": "active", "created_at": now(), "kind": "formal",
                "revision": 0, "members": {}, "documents": {},
                "tasks": {}, "episodes": {}, "protocols": {}, "reviews": {}, "automatic_reflection": True,
@@ -2437,11 +2498,14 @@ class Store:
     def _protocol_below(self, own, member, target, op, a):
         """A protocol issued by a member of an organization above: it takes effect in target directly, and only an
         organization above can revise or retire it. downward=true binds the organizations below target too."""
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Cross-organization protocols are disabled in this single-organization experiment.")
         if op == "list":
             return self._protocol_detail(target, a["protocol_id"]) if a.get("protocol_id") else self._protocol_list(target)
         if op != "propose":
             raise OrgError("In an organization below yours you issue protocols (propose: they take effect there "
                            "directly) and list them; votes and use belong to its members.")
+        alpha.require_writable()
         lock = self.protocol_lock(target)
         if lock:
             raise OrgError(self.lock_text(lock))
@@ -2466,6 +2530,7 @@ class Store:
                 if not ep or ep["status"] != "closed" or member not in ep["reflections"]:
                     raise OrgError("A strong protocol is issued from a closed episode of your own organization after "
                                    "you reflected on it.")
+                no_member_checks(a.get("rules"))
                 rules, summary = self.prepare_rules(a.get("rules"), a.get("summary_for_person"), target, a["title"])
         sender = qualified(own["id"], member)
         issued = {"org": own["id"], "name": own["name"], "member": member}
@@ -2511,6 +2576,8 @@ class Store:
 
     def _use_from_below(self, own, member, target, a):
         """A member records its use of a protocol that binds it from an organization above."""
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Cross-organization protocols are disabled in this single-organization experiment.")
         p = (target.get("protocols") or {}).get(a.get("protocol_id"))
         if not p or p.get("status") != "active" or not inherits(p):
             raise OrgError("From an organization below you record the use of an active protocol of %s that binds "
@@ -2541,7 +2608,7 @@ class Store:
             listed["%s/%s" % (above["id"], p["id"])] = {"title": p["title"], "strength": p["strength"],
                                                          "status": how, "version": p["version"], "from": above["name"],
                                                          "by": "%s/%s" % (level["id"], by), "at": level["name"]}
-        return listed
+        return {pid: alpha.hidden(p) for pid, p in listed.items() if not alpha.frozen() or p["status"] == "active"}
 
     def _protocol_detail(self, org, ref):
         """One protocol in full, to review it before a vote: its rules with their code and examples, its note for the
@@ -2554,9 +2621,9 @@ class Store:
             if owner is None:
                 raise OrgError("%s is not a protocol of an organization above this one." % ref)
         p = (owner.get("protocols") or {}).get(pid)
-        if not p:
+        if not p or (alpha.frozen() and p["status"] != "active"):
             raise OrgError("Unknown protocol %s (protocol op=list shows them)." % ref)
-        return dict(p, ref=ref, org=owner["id"], org_name=owner["name"], inherit=inherits(p))
+        return alpha.hidden(dict(p, ref=ref, org=owner["id"], org_name=owner["name"], inherit=inherits(p)))
 
     # ---------------- check rules: proposing one ----------------
     def prepare_rules(self, rules, summary, org, title):
@@ -2612,16 +2679,22 @@ class Store:
         call = dict(base, **raw)
         data = call.get("input") if isinstance(call.get("input"), dict) else {}
         call["tool"], call["input"] = normalize(str(call.get("tool") or ""), data)
+        enabled = alpha.on()
         recent = []
         for item in call.get("recent") or []:
             if not isinstance(item, dict):
                 continue
             tool, _ = normalize(str(item.get("tool") or ""), {})
+            if enabled and (is_relic_tool(tool) or tool in RELIC_TOOLS):
+                continue
             entry = dict(item, tool=short_tool(tool), summary=str(item.get("summary") or ""),
                          failed=bool(item.get("failed")), kind=item.get("kind") or activity_kind(tool))
+            if enabled and tool == "Bash":
+                entry["summary"] = entry["summary"][:alpha.BASH_SUMMARY_LIMIT]
             recent.append(checker.both_times(entry, "at", "ts"))
         call["recent"] = recent[:checker.RECENT]
-        edits = [entry["ts"] for entry in recent if entry["kind"] == "edit" and entry["ts"] is not None]
+        edits = [entry["ts"] for entry in recent if entry["kind"] == "edit" and entry["ts"] is not None
+                 and not (enabled and entry["failed"])]
         checker.both_times(call, "last_edit_at", "last_edit_ts", default=max(edits) if edits else None)
         return checker.both_times(call, "now", "now_ts", default=time.time())
 
@@ -3635,15 +3708,22 @@ class Store:
                         "Decide its strength first: if a rule (deny, require_before or require_review on a tool call) "
                         "can carry the lesson and it should hold even when a member forgets, propose it strong from "
                         "this episode; if it needs judgment, propose it weak. State the choice and why in the rationale.")
+                if alpha.on():
+                    hint = alpha.replace_once(
+                        hint, "Decide its strength first: if a rule (deny, require_before or require_review on a tool call) "
+                        "can carry the lesson and it should hold even when a member forgets, propose it strong from "
+                        "this episode; if it needs judgment, propose it weak.", alpha.CHOICE)
                 if self.protocol_lock(org):
                     hint = ("The person has locked this organization's protocols, so no protocol can be proposed now: "
                             "keep the lesson in your reflection or in a document (work op=doc_write) where the next "
                             "carrier finds it.")
                 return {"recorded": True, "friction_in_this_episode": ep.get("friction", [])[-6:],
-                        "recent_reflections_by_others": others[-6:], "hint": hint}
+                        "recent_reflections_by_others": others[-6:], "hint": alpha.FIXED if alpha.frozen() else hint}
             raise OrgError("Unknown episode op " + str(op))
 
     def reflection_due(self, org, member):
+        if alpha.frozen():  # [Alpha rules]
+            return []
         # Turn episodes ask for reflection only when friction was observed; shared episodes always do.
         return [e["id"] for e in org["episodes"].values()
                 if e["status"] == "closed" and member in e["participants"] and member not in e["reflections"]
@@ -3726,6 +3806,9 @@ class Store:
         return ref if ref and "/" in str(ref) else None
 
     def _maybe_activate(self, org, db, p):
+        alpha.require_writable()
+        if alpha.on():
+            self.validate_book(org, strict=True)
         approvals = {m for m, v in p["votes"].items() if v["vote"] == "approve" and m in org["members"]}
         rejects = {m for m, v in p["votes"].items() if v["vote"] == "reject" and m in org["members"]}
         need = self._threshold(org)
@@ -3758,6 +3841,12 @@ class Store:
             self._event(db, org["id"], p["author"], "protocol.rejected", {"id": p["id"]})
 
     def protocol(self, actor, op, a):
+        if op not in ("list", "use"):
+            alpha.require_writable()
+        if alpha.on():
+            if (a.get("org") or a.get("inherit") or a.get("downward")
+                    or any("/" in str(a.get(k)) for k in ("supersedes", "retire_target", "protocol_id"))):
+                raise OrgError("This experiment has one organization. Cross-organization protocols are disabled.")
         if a.get("org"):
             own, me, target, way = self.reach(actor, a.pop("org"), up=op == "use")
             if way == "down":
@@ -3772,17 +3861,23 @@ class Store:
             if lock:
                 raise OrgError(self.lock_text(lock))
         rules, summary = [], None
-        if op == "propose" and a.get("strength", "weak") == "strong" and not a.get("retire_target"):
+        if op == "propose" and (alpha.on() or a.get("strength", "weak") == "strong") and not a.get("retire_target"):
             # before the write transaction: a check rule's examples run as programs, which takes a moment
             if not a.get("title") or not a.get("rationale"):
                 raise OrgError("A proposal needs a title and a rationale grounded in what happened.")
             ep = org["episodes"].get(a.get("episode_id"))
-            if not ep or ep["status"] != "closed" or member not in ep["reflections"]:
+            reflected = bool(ep and ep["status"] == "closed" and member in ep["reflections"])
+            if alpha.on():  # [Alpha rules] weak and strong ask for the same things
+                self._alpha_proposal(a, reflected)
+            elif not reflected:
                 raise OrgError("A strong protocol is proposed from a closed episode after you reflected on it.")
+            no_member_checks(a.get("rules"))
             rules, summary = self.prepare_rules(a.get("rules"), a.get("summary_for_person"), org, a["title"])
         with self.change(org["id"]) as (org, db):
             if op == "propose":
                 strength = a.get("strength", "weak")
+                if alpha.on() and strength not in ("weak", "strong"):
+                    raise OrgError("Choose strength weak or strong.")
                 if strength not in ("weak", "strong"):
                     raise OrgError("strength: weak (guidance) or strong (executable rules).")
                 if not a.get("title") or not a.get("rationale"):
@@ -3806,6 +3901,8 @@ class Store:
                 if retire_target:
                     if "/" not in str(retire_target) and org["protocols"].get(retire_target, {}).get("status") != "active":
                         raise OrgError("Retirement proposals target an active protocol.")
+                elif alpha.on():
+                    validate_rules(rules)  # text, check and evidence were checked above
                 elif strength == "weak":
                     if a.get("rules"):
                         raise OrgError("Weak protocols carry guidance only; use strength strong for rules.")
@@ -3828,11 +3925,13 @@ class Store:
                 pid = "P%d" % org["counters"]["protocol"]
                 p = {"id": pid, "title": a["title"], "rationale": a["rationale"], "strength": strength,
                      "guidance": a.get("guidance", ""), "trigger": a.get("trigger", ""), "scope": a.get("scope", ""),
-                     "rules": rules if strength == "strong" else [], "evidence": evidence,
+                     "rules": rules if strength == "strong" or alpha.on() else [], "evidence": evidence,
                      "episode_id": a.get("episode_id"), "supersedes": sup, "retire_target": retire_target,
                      "version": (parent["version"] + 1) if parent else 1, "author": member, "status": "proposed",
                      "inherit": bool(inherit), "downward": bool(inherit),
                      "votes": {member: {"vote": "approve", "reason": "author", "at": now()}}, "uses": [], "created_at": now()}
+                if alpha.on() and not retire_target:
+                    p["alpha"] = alpha.STRENGTHS[strength]
                 if summary:
                     p["summary_for_person"] = summary
                 org["protocols"][pid] = p
@@ -3859,10 +3958,84 @@ class Store:
                     raise OrgError("Record use of active protocols only.")
                 if a.get("outcome") not in ("followed", "deviated", "inapplicable") or not a.get("note"):
                     raise OrgError("use needs outcome (followed, deviated, inapplicable) and a note on the concrete work.")
+                if alpha.frozen():  # [Alpha rules] keep observations separate from the imported snapshot
+                    self._event(db, org["id"], member, "protocol.used",
+                                {"id": p["id"], "outcome": a["outcome"], "note": a["note"][:500]})
+                    uses = db.execute("SELECT count(*) FROM events WHERE org_id=? AND kind='protocol.used' "
+                                      "AND json_extract(body,'$.id')=?", (org["id"], p["id"])).fetchone()[0]
+                    return {"id": p["id"], "uses": uses}
                 p["uses"].append({"by": member, "outcome": a["outcome"], "note": a["note"][:500], "at": now()})
                 self._event(db, org["id"], member, "protocol.used", {"id": p["id"], "outcome": a["outcome"]})
                 return {"id": p["id"], "uses": len(p["uses"])}
             raise OrgError("Unknown protocol op " + str(op))
+
+    # ---------------- [Alpha rules] single-organization books ----------------
+    @staticmethod
+    def _alpha_proposal(a, grounded):
+        wrong = alpha.problem(a)
+        if wrong:
+            raise OrgError(wrong)
+        evidence = a.get("evidence")
+        if not grounded and not (isinstance(evidence, list) and evidence
+                                 and all(isinstance(e, str) and e.strip() for e in evidence)):
+            raise OrgError("Point to the evidence behind it or give episode_id, a closed episode you reflected on.")
+
+    @staticmethod
+    def validate_book(org, strict=False):
+        """Refuse incomplete or externally issued books. Also check every rule before activation or transfer."""
+        if org.get("parent") or org.get("kind") == "subgroup":
+            raise OrgError("This experiment cannot load inherited protocols.")
+        for pid, p in org["protocols"].items():
+            if (p.get("id") != pid or not re.fullmatch(r"P[1-9]\d*", pid)
+                    or not isinstance(p.get("version"), int) or p["version"] < 1
+                    or inherits(p) or p.get("downward") or p.get("issued_by")
+                    or any("/" in str(p.get(k)) for k in ("supersedes", "retire_target"))
+                    or not p.get("author") or p["author"] == HUMAN or p["author"] not in p.get("votes", {})):
+                raise OrgError("Invalid identity, inheritance or source for protocol " + pid)
+            if p.get("retire_target") and p["status"] in ("proposed", "enacted", "rejected"):
+                continue  # a retirement motion is not an executable protocol
+            if (alpha.problem(p) or type(p.get("alpha")) not in (int, float)
+                    or p["alpha"] != alpha.STRENGTHS[p["strength"]]):
+                raise OrgError("Incomplete or inconsistent protocol " + pid)
+            if strict:
+                if (p["author"] not in org["members"] and org["members"]) or not (
+                        p.get("evidence") or p.get("episode_id")):
+                    raise OrgError("Missing member or evidence for protocol " + pid)
+                validate_rules(p["rules"])
+                for rule in p["rules"]:
+                    if rule["effect"] == "check" and checker.sha256(rule["code"]) != rule.get("code_sha256"):
+                        raise OrgError("Check fingerprint mismatch for " + pid)
+
+    @staticmethod
+    def book_sha256(org):
+        """Active protocols in id order, with the author's alpha, independent of the trial override."""
+        fields = ("id", "version", "scope", "author", "title", "trigger", "guidance", "rules", "strength", "alpha")
+        active = [{k: p[k] for k in fields} for _, p in sorted(org["protocols"].items()) if p["status"] == "active"]
+        return hashlib.sha256(canonical(active).encode("utf-8")).hexdigest()
+
+    def import_book(self, source, empty=False):
+        """Only into a new store. Retain the identities seen by check(call), including org_id."""
+        alpha.require_writable()
+        if not alpha.on() or self.list_orgs() or not source.get("members"):
+            raise OrgError("Book import requires a fresh, unfrozen experiment store.")
+        self.validate_book(source, strict=True)
+        for p in source["protocols"].values():
+            if p["status"] == "active":
+                voters = {m for m, v in p["votes"].items() if m in source["members"] and v["vote"] == "approve"}
+                if len(voters) < self._threshold(source) or (source["governance"] == "leader"
+                                                            and not voters.intersection(leaders(source))):
+                    raise OrgError("Missing member approvals for " + p["id"])
+        active = {pid: p for pid, p in source["protocols"].items() if p["status"] == "active" and not empty}
+        org = self.found(source["name"], "OrgBench trial team", source["governance"], _book_id=source["id"])
+        with self.change(org["id"]) as (org, db):
+            org["protocols"] = active
+            org["counters"]["protocol"] = source["counters"]["protocol"]
+            self._event(db, org["id"], None, "protocol.imported", {"ids": list(active)})
+        loaded = self.get(source["id"])
+        self.validate_book(loaded, strict=True)
+        if canonical(loaded["protocols"]) != canonical(active) or loaded["name"] != source["name"]:
+            raise OrgError("The imported protocol snapshot does not match its source.")
+        return loaded
 
     # ---------------- runtime binding (called from PreToolUse) ----------------
     def _tool_cwd(self, org, member, tool_input, cwd=None):
@@ -3878,6 +4051,8 @@ class Store:
         for), or the blocked member lets it through itself with a reason (review op=proceed), which the organizations
         whose rules it passes read. Runs the programs of the check rules that cover the call (side by side, each in a
         process of its own)."""
+        if alpha.on():  # [Alpha rules] retain the entire original input for logging and approvals
+            return self._alpha_gate(self.focused(actor), tool, tool_input, cwd)
         tool, tool_input = normalize(tool, tool_input)
         actor = self.focused(actor)  # the organization the session works for now: its protocols bind this call
         org, member = self.whoami(actor)
@@ -4035,7 +4210,7 @@ class Store:
             if fresh:
                 self._event(db, org["id"], member, "protocol.hook_alert", body)
 
-    def check_reply(self, actor, text):
+    def check_reply(self, actor, text, continuing=False):
         """(allowed, reasons) for the reply that ends a member's turn, the text the person reads: the rules on Reply
         (check or deny) of the strong protocols in effect where the session works this turn, run by the Stop hook. A
         program gets {"tool": "Reply", "input": {"text": ...}} and the rest of a call (relic_core/checker.py); a review
@@ -4043,6 +4218,8 @@ class Store:
         text = text if isinstance(text, str) else ""
         actor = self.focused(actor)
         org, member = self.whoami(actor)
+        if alpha.on():  # [Alpha rules]
+            return self._alpha_gate(actor, REPLY, {"text": text}, continuing=continuing)
         if not org or not text.strip():
             return True, []
         role = org["members"][member].get("role", "")
@@ -4073,6 +4250,151 @@ class Store:
                 self._record_checks(db, org, member, REPLY, tool_input, checks, outcomes)
                 if not reasons:
                     self._note_unchecked(db, actor, checks, outcomes, "reply")
+        return not reasons, reasons
+
+    # ---------------- [Alpha rules] one gate for tools and Reply ----------------
+    def _alpha_results(self, org, member, tool, data, cwd, last_edit, deadline):
+        """One result per covered check in book order. Only check programs run concurrently."""
+        role = org["members"][member].get("role", "")
+        results, programs, jobs = [], [], []
+        recent = None
+        for p in org["protocols"].values():
+            if p["status"] != "active":
+                continue
+            for number, rule in enumerate(p["rules"], 1):
+                row = {"id": p["id"], "version": p["version"], "rule": number,
+                       "effect": rule.get("effect") if isinstance(rule, dict) else None}
+                try:
+                    validate_rules([rule])
+                    if (rule["tools"] == [REPLY]) != (tool == REPLY):
+                        continue
+                    if not rule_applies(rule, member, role, tool, data, cwd):
+                        continue
+                    effect = rule["effect"]
+                    if effect == "check" and checker.sha256(rule["code"]) != rule.get("code_sha256"):
+                        row.update(error="tampered", detail="Check fingerprint mismatch",
+                                   decision=rule.get("on_error", "allow"))
+                    elif effect == "check":
+                        if recent is None:
+                            recent, _ = self._recent_calls(org["id"], member)
+                        call = self._check_call(org, member, role, p["id"], p, tool, data, recent, last_edit)
+                        jobs.append((rule["code"], call))
+                        programs.append((row, rule))
+                    elif effect == "require_before":
+                        done = self._has_activity_since(org["id"], member, rule["before"], last_edit or 0)
+                        row.update(decision="allow" if done else "deny",
+                                   reason="" if done else (rule.get("reason") or "Prerequisite missing.") + alpha.wanted(rule))
+                    elif effect == "require_review":
+                        row.update(decision="review", reason=rule.get("reason") or "Approval required.")
+                    else:
+                        row.update(decision="deny", reason=rule.get("reason") or "This action matches the protocol.")
+                except Exception as error:
+                    fallback = "deny" if isinstance(rule, dict) and rule.get("on_error") == "deny" else "allow"
+                    row.update(error="invalid", detail=str(error)[:300], decision=fallback)
+                results.append(row)
+        for (row, rule), answer in zip(programs, checker.run_many(jobs, deadline=deadline)):
+            if "error" in answer:
+                row.update(error=answer["error"], detail=answer.get("detail", "")[:300],
+                           decision=rule.get("on_error", "allow"))
+            else:
+                row.update(decision=answer["decision"], reason=answer["reason"])
+        return results
+
+    def experiment_seat(self, actor):
+        org, member = self.require(actor)
+        if ((os.getenv("RELIC_ORG") and os.environ["RELIC_ORG"] != org["id"])
+                or (os.getenv("RELIC_MEMBER") and os.environ["RELIC_MEMBER"] != member)
+                or org["members"][member].get("carrier") != self.split_actor(actor)[0]):
+            raise OrgError("Session does not match the experiment seat.")
+        return org, member
+
+    def _alpha_gate(self, actor, raw_tool, raw_input, cwd=None, continuing=False):
+        deadline = time.monotonic() + 10  # reserve time for hook startup, process cleanup, the store and delivery
+        org, member = self.experiment_seat(actor)
+        oid = org["id"]
+        tool, data = normalize(raw_tool, raw_input)
+        call = dict(alpha.input_record(raw_input), call_id=uuid.uuid4().hex, tool=tool, raw_tool=raw_tool)
+        cwd = self._tool_cwd(org, member, data, cwd) if tool != REPLY else None
+        with self.db() as db:
+            where, args = self._activity_scope(db, oid, member)
+            last_edit, edits = db.execute("SELECT MAX(at), COUNT(*) FROM activity WHERE " + where +
+                                         " AND kind='edit' AND failed=0", args).fetchone()
+        results = [] if is_relic_tool(tool) else self._alpha_results(org, member, tool, data, cwd, last_edit, deadline)
+        draws, selected = {}, []
+        for row in results:
+            pid = row["id"]
+            p = org["protocols"][pid]
+            row.update(alpha=alpha.of(p), blocked=False)
+            if row["decision"] != "allow":
+                if pid not in draws:
+                    # The single team is identified by its name. Store IDs are randomly assigned.
+                    draws[pid] = alpha.draw(org["name"], pid, p["version"], member, tool, alpha.retry_input(tool, data), edits)
+                row.update(drawn=draws[pid], blocked=draws[pid] < row["alpha"])
+                if row["blocked"]:
+                    selected.append(row)
+
+        reasons, approved, rid = [], None, None
+        visible = selected
+        if selected and tool != REPLY and all(row["decision"] == "review" for row in selected):
+            binding = [[r["id"], r["version"], r["rule"]] for r in selected]
+            action = {"tool": raw_tool, "input": raw_input, "cwd": cwd, "paths": path_rules.records(_paths_of(data), cwd)}
+            # BEGIN IMMEDIATE precedes both the lookup and the change to used. No stale reads or partial grants.
+            with self.change(oid) as (current, db):
+                if current.get("task_started_at") != org.get("task_started_at"):
+                    raise OrgError("The task changed while the call was being checked. Try it again.")
+                approved = self._approved_review(current, member, tool, action, binding)
+                if approved:
+                    current["reviews"][approved]["status"] = "used"
+                    self._event(db, oid, member, "protocol.review_used",
+                                {"call_id": call["call_id"], "reviews": [approved], "checks": binding})
+            if approved:
+                for row in selected:
+                    row.update(approved=approved, blocked=False)
+            else:
+                # Members see all review violations in book order. Only the drawn checks bind approval.
+                visible = [r for r in results if r["decision"] == "review"]
+                rid, asked = self._request_review(oid, member, [r["id"] for r in visible], tool, action,
+                                                  visible[0]["reason"], binding, call["call_id"], org.get("task_started_at"))
+                reasons.append(way_past(rid, asked))
+        if not approved:
+            for row in visible:
+                p = org["protocols"][row["id"]]
+                why = row.get("reason") or p["guidance"]
+                reasons.append("%s %s: %s" % (p["id"], p["title"], why))
+        if tool == REPLY:
+            with self.change(oid) as (current, db):
+                seat = current["members"][member]
+                n = seat.get("reply_blocks", 0) if continuing else 0
+                if reasons and n >= 3:
+                    self._event(db, oid, member, "protocol.reply_unresolved",
+                                {"call_id": call["call_id"], "blocks": n})
+                    reasons.clear()
+                    for row in selected:
+                        row.update(blocked=False, limit_reached=True)
+                seat["reply_blocks"] = n + 1 if reasons else 0
+
+        if reasons and not alpha.frozen():
+            self.turn_note(actor, friction="blocked by protocol: " + reasons[0][:120])
+        with self.db() as db:
+            call.update(call_blocked=bool(reasons), checks=len(results), request_id=rid,
+                        check_errors=sum("error" in r for r in results))
+            for row in results:
+                if "error" in row:
+                    kind = "check_error"
+                    row["on_error"] = row["decision"]
+                elif "approved" in row:
+                    kind = "approved"
+                else:
+                    kind = "complied" if row["decision"] == "allow" else "violated"
+                self._event(db, oid, member, "protocol." + kind, dict(call, **row))
+                if row["effect"] == "check":
+                    key = "error:" + row["error"] if "error" in row else row["decision"]
+                    db.execute("INSERT INTO check_counts VALUES(?,?,?,1,?) ON CONFLICT(org_id, protocol_id, outcome) "
+                               "DO UPDATE SET n=n+1, last_at=excluded.last_at", (oid, row["id"], key, time.time()))
+            self._event(db, oid, member, "protocol.call", dict(call, blocked=bool(reasons)))
+            if reasons:
+                self._event(db, oid, member, "protocol.blocked",
+                            {"call_id": call["call_id"], "tool": tool, "reasons": reasons})
         return not reasons, reasons
 
     # ---------------- check rules: running them ----------------
@@ -4112,13 +4434,18 @@ class Store:
     def _recent_calls(self, org_id, member):
         """([the member's latest tool calls here, newest first], time of its latest edit or None), as a check program
         gets them: tool, kind (edit, run, other), summary, failed, at (ISO) and ts (seconds)."""
+        enabled = alpha.on()
         with self.db() as db:
-            rows = db.execute("SELECT tool, kind, summary, failed, at FROM activity WHERE org_id=? AND member=? "
-                              "ORDER BY id DESC LIMIT ?", (org_id, member, checker.RECENT)).fetchall()
-            edit = db.execute("SELECT MAX(at) FROM activity WHERE org_id=? AND member=? AND kind='edit'",
-                              (org_id, member)).fetchone()[0]
+            where, args = self._activity_scope(db, org_id, member)
+            if enabled:
+                where += " AND kind!='relic'"
+            rows = db.execute("SELECT tool, kind, summary, failed, at FROM activity WHERE " + where +
+                              " ORDER BY id DESC LIMIT ?", (*args, checker.RECENT)).fetchall()
+            edit = db.execute("SELECT MAX(at) FROM activity WHERE " + where + " AND kind='edit'" +
+                              (" AND failed=0" if enabled else ""), args).fetchone()[0]
         recent = [checker.both_times({"tool": short_tool(tool or ""), "kind": kind,
-                                      "summary": " ".join(str(summary or "").split())[:200], "failed": bool(failed)},
+                                      "summary": summary if enabled and tool == "Bash" else
+                                      " ".join(str(summary or "").split())[:200], "failed": bool(failed)},
                                      "at", "ts", default=at) for tool, kind, summary, failed, at in rows]
         return recent, edit
 
@@ -4284,6 +4611,7 @@ class Store:
         """The person locks (locked=True) or unlocks an organization's protocols. Locking again replaces the reason
         and inherit. Returns {org_id, name, own: this organization's own lock or None, in_effect: the lock in effect
         here, its own or one from above}."""
+        alpha.require_writable()
         with self.change(org_id) as (org, db):
             if locked:
                 org["protocol_lock"] = {"by": HUMAN, "at": now(), "reason": str(reason or "").strip()[:500],
@@ -4300,6 +4628,9 @@ class Store:
         """The person retires a protocol (from the Relic App): it stops binding at once, and so does its inherited copy
         in every organization below. No vote: the person is above every organization. Both group chats get a notice and
         members see it in their status."""
+        alpha.require_writable()
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Retiring protocols by hand is disabled in this single-organization experiment.")
         ref = "%s/%s" % (org_id, protocol_id)
         below = [d for d in self.descendants(org_id)
                  if any("%s/%s" % (o["id"], q["id"]) == ref for o, q in self.inherited_protocols(d))]
@@ -4325,6 +4656,9 @@ class Store:
         organization, and what the person asks for is final. a: title, rationale, strength (weak: guidance and
         trigger; strong: rules, and summary_for_person with a check rule), inherit (true: the organizations below are
         bound too). No organization can revise, override or retire it; the person can retire it."""
+        alpha.require_writable()
+        if alpha.on():  # [Alpha rules]
+            raise OrgError("Issuing protocols by hand is disabled in this single-organization experiment.")
         strength = a.get("strength", "weak")
         if strength not in ("weak", "strong"):
             raise OrgError("strength: weak (guidance) or strong (executable rules).")
@@ -4368,37 +4702,45 @@ class Store:
                       for p in (above.get("protocols") or {}).values() if p.get("retired_by") == HUMAN and inherits(p)]
         return sorted(found, key=lambda item: item[2], reverse=True)[:limit]
 
-    def _approved_review(self, org, member, tool, tool_input):
-        key = canonical([tool, tool_input])
+    def _approved_review(self, org, member, tool, tool_input, binding=None):
+        key = canonical([tool, tool_input, binding] if binding else [tool, tool_input])  # [Alpha rules]
         for rid, r in org["reviews"].items():
             if r["subject"] == member and r["status"] == "approved" and r["action"] == key:
                 return rid
         return None
 
-    def _request_review(self, org_id, member, pids, tool, tool_input, why=None):
+    def _request_review(self, org_id, member, pids, tool, tool_input, why=None, binding=None, call_id=None, task_started_at=None):
         """The request for this exact call that rules send to review, one per call however many rules do (pids: the
         protocols, as named in this organization; why: the first rule's own reason). A new one is sent at once to the
         members who can approve it (reviewers), and their auto-wake brings them to it: nobody waits for someone who
         does not know. Returns (request id, the reviewers asked now: [] when the request was already open)."""
         pids = list(dict.fromkeys(pids))
-        key = canonical([tool, tool_input])
+        key = canonical([tool, tool_input, binding] if binding else [tool, tool_input])  # [Alpha rules]
         with self.change(org_id) as (org, db):
+            if binding and org.get("task_started_at") != task_started_at:
+                raise OrgError("The task changed while the call was being checked. Try it again.")
             for rid, r in org["reviews"].items():
                 if r["subject"] == member and r["status"] == "pending" and r["action"] == key:
                     r["protocols"] = list(dict.fromkeys((r.get("protocols") or [r["protocol_id"]]) + pids))
                     return rid, []
             org["counters"]["review"] += 1
             rid = "R%d" % org["counters"]["review"]
-            summary = tool_input.get("command") or tool_input.get("file_path") or canonical(tool_input)[:200]
+            # [Alpha rules] Reviewers see the member's input, not the host paths in the approval key.
+            visible = tool_input["input"] if binding else tool_input
+            summary = visible.get("command") or visible.get("file_path") or canonical(visible)[:200]
             org["reviews"][rid] = {"id": rid, "protocol_id": pids[0], "protocols": pids, "kind": "review",
                                    "subject": member, "tool": tool, "summary": str(summary)[:300], "action": key,
                                    "status": "pending", "at": now()}
+            if binding:
+                org["reviews"][rid].update(checks=binding, call_id=call_id)
             if why:
                 org["reviews"][rid]["why"] = str(why)[:checker.REASON_MAX]
             reviewers = self.reviewers(org, member)
             org["reviews"][rid]["asked"] = reviewers
-            self._event(db, org_id, member, "review.requested", {"id": rid, "protocol_id": pids[0],
-                                                                  "asked": reviewers})
+            request = {"id": rid, "protocol_id": pids[0], "asked": reviewers}
+            if binding:
+                request.update(call_id=call_id, checks=binding)
+            self._event(db, org_id, member, "review.requested", request)
             r = dict(org["reviews"][rid])
         if reviewers:
             from . import i18n
@@ -4438,6 +4780,8 @@ class Store:
         from . import i18n
         self.send_system(org["id"], [r["subject"]], i18n.t("review.approved", id=r["id"], reviewer=member,
                                                            summary=r["summary"][:200]))
+        if alpha.on():
+            return {k: v for k, v in r.items() if k not in ("action", "call_id", "checks")}
         return r
 
     # ---------------- activity (called from PostToolUse) ----------------
@@ -4445,9 +4789,12 @@ class Store:
         tool, tool_input = normalize(tool, tool_input)
         actor = self.focused(actor)  # work done for the organization the session works for now
         org, member = self.whoami(actor)
-        if not org or is_relic_tool(tool):
+        relic = is_relic_tool(tool)
+        if not org or (relic and (not alpha.on() or failed)):
             return
-        kind = activity_kind(tool)
+        kind = "relic" if relic else activity_kind(tool)
+        if relic:  # The hook stamps the actor, the member never supplies it.
+            tool_input = {k: v for k, v in tool_input.items() if k != "actor"}
         file_paths = path_rules.records(_paths_of(tool_input), self._tool_cwd(org, member, tool_input, cwd))
         summary = ((", ".join(_paths_of(tool_input)) if kind == "edit" else tool_input.get("command")) or _path_of(tool_input)
                    or next((str(tool_input[k]) for k in ("url", "query", "pattern", "description") if tool_input.get(k)), ""))
@@ -4455,10 +4802,15 @@ class Store:
         # (a patch, a ticket) are not friction between members
         is_git = tool == "Bash" and "git " in str(tool_input.get("command", ""))
         signals = [m for m in FRICTION_MARKERS if m in (output or "")] if is_git else []
+        limit = alpha.BASH_SUMMARY_LIMIT if alpha.on() and tool == "Bash" else 500
         with self.db() as db:
-            db.execute("INSERT INTO activity(org_id,member,tool,kind,summary,failed,at,paths) VALUES(?,?,?,?,?,?,?,?)",
-                       (org["id"], member, tool, kind, str(summary)[:500], int(bool(failed)), time.time(),
+            row = db.execute("INSERT INTO activity(org_id,member,tool,kind,summary,failed,at,paths) VALUES(?,?,?,?,?,?,?,?)",
+                       (org["id"], member, tool, kind, str(summary)[:limit], int(bool(failed)), time.time(),
                         json.dumps(file_paths, ensure_ascii=False)))
+            if alpha.on():  # [Alpha rules]
+                db.execute("INSERT INTO activity_input VALUES(?,?)", (row.lastrowid, canonical(tool_input)))
+        if relic:  # A prerequisite only. Do not start a turn or add friction.
+            return
         if failed:
             # which tool, on what, and the first line of what went wrong
             why = next((line.strip() for line in str(output or "").splitlines() if line.strip()), "")
@@ -4487,6 +4839,30 @@ class Store:
             if friction:
                 ep.setdefault("friction", []).append(friction)
 
+    def _close_turn(self, org, db, member):
+        seat = org["members"].get(member) or {}
+        ep = org["episodes"].get(seat.get("turn_episode") or "")
+        if not ep or ep["status"] != "open":
+            return None
+        ep.update(status="closed", outcome="observed", closed_at=now(),
+                  summary="%d friction signal(s) observed" % len(ep.get("friction", [])))
+        seat["turn_episode"] = None
+        self._event(db, org["id"], member, "episode.closed", {"id": ep["id"], "kind": "turn",
+                                                               "friction": len(ep.get("friction", []))})
+        return ep
+
+    def start_orgbench_task(self, org_id):
+        """[Alpha rules] Start a fresh activity window without discarding the team's history."""
+        with self.change(org_id) as (org, db):
+            org["task_started_at"] = time.time()
+            org["task_activity_after"] = db.execute(
+                "SELECT COALESCE(MAX(id), 0) FROM activity").fetchone()[0]
+            for review in org["reviews"].values():
+                if review["status"] in ("pending", "approved"):
+                    review["status"] = "expired"
+            for member in org["members"]:
+                self._close_turn(org, db, member)
+
     def end_turn(self, actor):
         """A turn ended: close the session's open turn episodes in every seat it holds and go back to its main seat
         (focus). Returns the first episode closed (None when there was none)."""
@@ -4497,26 +4873,41 @@ class Store:
             if not (org["members"][member].get("turn_episode")):
                 continue
             with self.change(org["id"]) as (org, db):
-                seat = org["members"].get(member) or {}
-                ep = org["episodes"].get(seat.get("turn_episode") or "")
-                if not ep or ep["status"] != "open":
-                    continue
-                ep.update(status="closed", outcome="observed", closed_at=now(),
-                          summary="%d friction signal(s) observed" % len(ep.get("friction", [])))
-                seat["turn_episode"] = None
-                self._event(db, org["id"], member, "episode.closed", {"id": ep["id"], "kind": "turn",
-                                                                       "friction": len(ep.get("friction", []))})
-                closed.append(ep)
+                ep = self._close_turn(org, db, member)
+                if ep:
+                    closed.append(ep)
         return closed[0] if closed else None
+
+    @staticmethod
+    def _activity_scope(db, org_id, member, since=0):
+        where = "org_id=? AND member=?"
+        if not alpha.on():
+            return where, (org_id, member)
+        start, after = db.execute("SELECT json_extract(body, '$.task_started_at'), "
+                                  "json_extract(body, '$.task_activity_after') FROM orgs WHERE id=?",
+                                  (org_id,)).fetchone()
+        args = (org_id, member)
+        if after is None:  # Stores whose current task started before the activity boundary was recorded.
+            return where + " AND at>=?", (*args, max(start or 0, since))
+        # The prerequisite may itself be the latest successful edit.
+        return where + " AND id>? AND at>=?", (*args, after, since)
 
     def _last_activity(self, org_id, member, kind):
         with self.db() as db:
-            row = db.execute("SELECT MAX(at) FROM activity WHERE org_id=? AND member=? AND kind=?",
-                             (org_id, member, kind)).fetchone()
+            where, args = self._activity_scope(db, org_id, member)
+            success = " AND failed=0" if alpha.on() else ""
+            row = db.execute("SELECT MAX(at) FROM activity WHERE " + where + " AND kind=?" + success,
+                             (*args, kind)).fetchone()
         return row[0] if row else None
 
     def _has_activity_since(self, org_id, member, before, since):
         with self.db() as db:
+            if alpha.on():  # [Alpha rules]
+                where, args = self._activity_scope(db, org_id, member, since)
+                rows = db.execute("SELECT tool, body FROM activity JOIN activity_input USING(id) WHERE " + where +
+                                  " AND failed=0", args)
+                return any(_tool_matches(before["tools"], tool) and
+                           _contains(before.get("input_contains", []), json.loads(body)) for tool, body in rows)
             rows = db.execute("SELECT tool, summary FROM activity WHERE org_id=? AND member=? AND at>=? AND failed=0",
                               (org_id, member, since)).fetchall()
         for tool, summary in rows:
