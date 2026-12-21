@@ -24,13 +24,15 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, JsonArray> researchDetails = [];
     private FramedLists? researchLists;  // while the panel is open; the server lists the newest 100 results
 
+    private void ResearchTimerTick(object? sender, object args) { if (researchBody != null) _ = ReadResearch(); }  // see MonitorTimerTick
+
     private async Task OpenResearch()
     {
         if (api == null) return;
         if (!researchTimerWired)
         {
             researchTimerWired = true;
-            researchTimer.Tick += (_, _) => { if (researchBody != null) _ = ReadResearch(); };
+            researchTimer.Tick += ResearchTimerTick;
         }
         researchOrg = org; researchDrawnText = ""; researchLatest = ""; researchOpen.Clear(); researchDetails.Clear();
         // Transparent, not null: the whole panel reports the pointer, so a refresh waits while it is over the rows and
@@ -52,7 +54,15 @@ public sealed partial class MainWindow
         // The dialog keeps one height while the panel fills, then takes the height of what is in it.
         lists.Finished = () => { if (read.IsCompleted) body.MinHeight = 0; };
         try { await Show(T("wb.title"), body, 1100); }
-        finally { lists.Stop(); if (researchLists == lists) { researchTimer.Stop(); researchBody = null; researchLists = null; researchPointerOver = false; researchPending = false; } }
+        finally
+        {
+            lists.Stop();
+            if (researchLists == lists)
+            {
+                researchTimer.Stop(); researchBody = null; researchLists = null; researchPointerOver = false; researchPending = false;
+                researchView = new JsonObject(); researchDetails.Clear();  // the next opening starts without them
+            }
+        }
     }
 
     private async Task ReadResearch()
