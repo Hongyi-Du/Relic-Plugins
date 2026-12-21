@@ -586,6 +586,11 @@ def measure(exe, output, fixture, client, seconds, seed_value, mode, diagnostic=
                RELIC_VISUAL_STATE_DIR=str(state), CLAUDE_CONFIG_DIR=str(output / "claude"),
                CODEX_HOME=str(output / "codex"), RELIC_LANG="zh-CN", TZ="UTC")
     env.pop("RELIC_VISUAL_MANIFEST", None)
+    # .NET sizes its collection budget by the processor's cache, and the machines a job may get differ in it. On those with
+    # 260 MB of cache the 200 switches took 35 to 51 MB more memory with the budget .NET chose there; with the 16 MB it
+    # chooses on the usual ones, they take 10 to 19 MB on any of them (run 50725730277). Every run has those 16 MB,
+    # written in hexadecimal.
+    env.setdefault("DOTNET_GCgen0size", "1000000")
     errors, samples, windows, heartbeats = [], [], [], []
     idle_threads = []
     native_receipt = None

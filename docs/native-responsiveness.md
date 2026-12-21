@@ -79,7 +79,11 @@ Idle CPU must be below 2 percent of **one core** over ten seconds. Resource
 reports retain raw samples and medians, including idle and successive blocks
 of the 200 switches, so startup cache allocation is distinguished from growth.
 After a complete warm-up tour, the four 50-switch RSS medians must stay within
-32 MiB and thread medians within two threads. During idle, the ending median
+32 MiB and thread medians within two threads. The App runs with a fixed .NET
+collection budget of 16 MB (`DOTNET_GCgen0size`), because .NET sizes it by the
+processor's cache: on machines with 260 MB of cache the same switches took 35 to
+51 MB more memory with its own budget, with this one 10 to 19 MB on every machine
+(run 50725730277). During idle, the ending median
 may grow by no more than 1 MiB and no threads over the beginning median. Raw
 values remain available for review. The fixture pauses only its own synthetic
 event producer during idle; the app's background behavior remains active.
