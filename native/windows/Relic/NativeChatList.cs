@@ -46,12 +46,7 @@ internal sealed class NativeChatList : Grid
             this.list = list; this.content = content; Host = host; Entry = entry; Given = Wanted = given;
             UseLayoutRounding = false; Children.Add(content);
         }
-        internal double Grow()
-        {
-            var change = Wanted - Given;
-            Given = Wanted; InvalidateMeasure();
-            return change;
-        }
+        internal void Grow(double change) { Given += change; InvalidateMeasure(); }
         protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
         {
             content.Measure(new(available.Width, double.PositiveInfinity));
@@ -308,19 +303,30 @@ internal sealed class NativeChatList : Grid
 
     // The room of these rows and the view change before the same layout: ChangeView without an animation tells the panel
     // the new place at once. Returns how much taller they became.
+    // The panel starts that layout from the places its rows had. Where none of them is in the new view, it gives them all
+    // away and guesses which rows belong there: the text of a long message had come, the message grew by 1,963 px right
+    // above the one being read, and the list came out fifteen rows further down. So the rows grow by half a view at a
+    // time, each time in a layout of its own, all of them before the next frame.
     private double LetRowsGrow(ScrollViewer viewport)
     {
-        var grown = 0d;
+        // Given away meanwhile: the panel never heard of the new height, so nothing moved.
+        keeping.RemoveAll(room => !ReferenceEquals(room.Host.Child, room));
+        var step = viewport.ViewportHeight / 2; var left = step; var grown = 0d;
+        // WinUI takes 250 layouts in a row for a cycle and ends the App. Such rows grow at once, and the view follows
+        // when the panel has laid them out (KeepRowsOnScreen).
+        var tooMuch = keeping.Sum(room => Math.Abs(room.Wanted - room.Given)) > step * 24;
         foreach (var room in keeping)
         {
-            // Given away meanwhile: the panel never heard of the new height, so nothing moved.
-            if (!ReferenceEquals(room.Host.Child, room)) continue;
-            var top = room.Host.IsLoaded ? Bounds(room.Host, viewport).Top : 0; var change = room.Grow();
+            var change = room.Wanted - room.Given; var top = room.Host.IsLoaded ? Bounds(room.Host, viewport).Top : 0;
+            if (top < 0 && !tooMuch)
+            {
+                change = Math.Clamp(change, -left, left); left -= Math.Abs(change);
+                room.Followed += change; grown += change;
+            }
             LayoutFeedback.Note("chat:row_height", change, top);
-            if (top >= 0) continue;
-            room.Followed += change; grown += change;
+            if (change != 0) room.Grow(change);
         }
-        keeping.Clear();
+        keeping.RemoveAll(room => Math.Abs(room.Wanted - room.Given) < .25);
         return grown;
     }
 
@@ -668,13 +674,11 @@ internal sealed class NativeChatList : Grid
         // A row that changed height moves the bottom; following it again is
         // not a repeat of the previous correction.
         var placed = sender is Border placedHost && placing.Remove(placedHost);
+        var followed = 0d;
+        if (sender is Border { Child: RowRoom room }) { followed = room.Followed; room.Followed = 0; }
         if (position is { Kind: PositionKind.Latest } follow) { follow.Corrections = 0; follow.LastGeometry = null; }
         else if (!placed && sender is Border host && args.PreviousSize.Height > 0)
-        {
-            var followed = 0d;
-            if (host.Child is RowRoom room) { followed = room.Followed; room.Followed = 0; }
             KeepRowsOnScreen(host, args.NewSize.Height - args.PreviousSize.Height - followed);
-        }
         QueuePositionCheck();
     }
     private void HeaderSizeChanged(object sender, SizeChangedEventArgs args)
