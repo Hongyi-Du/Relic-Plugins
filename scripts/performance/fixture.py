@@ -262,10 +262,12 @@ def seed_sessions(count: int = MONITOR_SESSIONS, now: float | None = None):
 
 
 def seed_all(folder: Path, seed_value: int = 1729, profile: str = "large"):
-    """Everything a run opens: the organizations, the monitor's sessions and the research project."""
+    """Everything a run opens: the organizations, the monitor's sessions and the research project. Keep the chats' tails
+    last: the research project writes messages and notices after seed() measured them."""
     store, fixture = seed(folder, seed_value, profile)
     fixture["monitor_sessions"] = seed_sessions()
     fixture["research"] = seed_research(store, max(fixture["orgs"], key=lambda org: len(org["members"])))
+    add_chat_expectations(store, fixture["orgs"])
     return store, fixture
 
 
