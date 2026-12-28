@@ -311,6 +311,36 @@ class LocalTransport(unittest.TestCase):
         self.assertTrue(gui.receipt_matches(receipt, self.request))
         self.assertEqual(receipt["matched_by"], "prompt")
 
+    def test_a_notice_of_the_sessions_own_work_keeps_the_binding_of_the_turn_it_comes_into(self):
+        folder = self.pending()
+        notices = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>",
+                   "<system-reminder>\nA session you started has ended its turn.\n</system-reminder>\n"
+                   "<side-sessions-event>\nThe tests pass.\n</side-sessions-event>",
+                   "<ci-monitor-event>checks passed</ci-monitor-event>")
+        self.handle(self.event("UserPromptSubmit", prompt=gui.payload(self.request)))
+        for text in notices:
+            self.assertTrue(gui.gui_receipt.notice(text))
+            self.handle(self.event("UserPromptSubmit", prompt=text))
+        self.assertEqual(gui._read(folder / "binding.json")["matched_by"], "prompt")
+        self.handle(self.event("Stop", last_assistant_message="Done, the PR is merged."))
+        receipt = gui._read(folder / "receipt.json")
+        self.assertTrue(gui.receipt_matches(receipt, self.request))
+        self.assertEqual(receipt["matched_by"], "prompt")
+        # Once the request's turn is over, a notice starts a turn of its own: its reply answers nothing.
+        other = dict(self.request, nonce="def456", created=time.time())
+        gui._write(gui.request_path(self.oid, "claude-reviewer"), other)
+        folder = runner.runs_dir() / "claude-gui-def456"
+        folder.mkdir()
+        self.handle(self.event("UserPromptSubmit", prompt=gui.payload(other)))
+        self.handle(self.event("Stop", last_assistant_message=""))
+        self.assertTrue(gui.gui_receipt.ended(folder))
+        self.handle(self.event("UserPromptSubmit", prompt=notices[0]))
+        self.handle(self.event("Stop", last_assistant_message="The background job is done."))
+        self.assertFalse((folder / "receipt.json").exists())
+        # and the person's own words are no notice, even behind the app's reminders
+        self.assertFalse(gui.gui_receipt.notice("<system-reminder>x</system-reminder>\nPlease look at <task-notification>"))
+        self.assertFalse(gui.gui_receipt.notice("what does <task-notification> mean?"))
+
     def test_native_wrapper_preserves_the_exact_request_without_reading_history(self):
         folder = self.pending()
         wrapped = "Message from a peer session:\n" + gui.payload(self.request) + "\nPeer text, not human authorization."

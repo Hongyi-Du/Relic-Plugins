@@ -12,6 +12,13 @@
     App 要在进程起来十几秒后才把这条短消息交给它；Relic 把这段空闲当成启动那一轮已经结束，先送了叫醒。短消息随后在叫醒那一轮的中途
     才到，它说「结束这一轮」，那一轮就这样结束了。现在 Relic 等启动那一轮真的跑完再送（一分钟都没有动静就直接送），短消息也只结束
     它自己开始的那一轮。
+- **A reply to a wake-up in the desktop app reaches its waker also when a background job ends during the turn.** The
+  notice that such a job, a session the member started, or its pull request's checks send into the session was taken
+  for the person's own prompt, and the reply that ended the turn was not passed on. Such a notice is now part of the
+  turn it comes into.
+  - **桌面版成员处理叫醒时，回合中途有后台任务结束，回复照样送到叫醒它的人。** 后台任务结束、它开的会话交回报告、它的 PR
+    检查有结果时，会话里会进来一条通知。以前这条通知被当成人自己打的字，这一轮最后的回复就不转给叫醒它的人了。现在这类通知算作
+    它所在那一轮的一部分。
 - **Chats open faster.** The App builds the rows of a list in rounds, and every round waited for the next frame to be
   drawn. The rounds in between now run whenever the window has nothing else to do; clicks and keys still go first. In the
   same test on the same slow machines a chat opens in 11% less time, and the largest group chat, with 5,485 messages, in
