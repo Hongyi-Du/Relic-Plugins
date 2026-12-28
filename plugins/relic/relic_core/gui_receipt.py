@@ -6,6 +6,7 @@ explicit request and its matching public Desktop Stop can produce a receipt.
 import json
 import hashlib
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -101,6 +102,28 @@ def marker(request):
     return "[Relic GUI nonce:%s]" % request["nonce"]
 
 
+def start_marker(request):
+    """What the message carries that has a seat's session started for this request (claude_desktop.start_text)."""
+    return "[Relic start nonce:%s]" % request["nonce"]
+
+
+# Notices of the session's own work that the app or Claude Code put in as a prompt, nobody typing: one of its
+# background commands has ended, a session it started has ended its turn, its pull request's CI. The app can put its
+# reminders, or the page the person has open, in front of them.
+NOTICES = ("<task-notification", "<side-sessions-event", "<ci-monitor-event")
+IN_FRONT = re.compile(r"\s*<(system-reminder|artifact-view-context)\b[^>]*>.*?</\1>", re.S)
+
+
+def notice(prompt):
+    """Whether a submitted prompt is one of NOTICES: it asks nothing new of the turn it comes into."""
+    text = str(prompt or "")
+    front = IN_FRONT.match(text)
+    while front:
+        text = text[front.end():]
+        front = IN_FRONT.match(text)
+    return text.lstrip().startswith(NOTICES)
+
+
 def payload(request):
     return (marker(request) + "\n" + request["prompt"] + "\n\n" +
             "Relic transport receipt: include %s verbatim in your public final reply "
@@ -167,11 +190,17 @@ def capture(event, output, store, actor):
 
     Every event is matched by nonce: a router prompt binds the request it carries and no other, a Relic message or a
     public final reply that quotes a nonce binds that request, and a human prompt invalidates every earlier binding.
+    A notice of the session's own work (notice) that comes in while a request's turn runs is part of that turn: it
+    leaves the request's binding as it was.
     A late Stop for an older request answers that request, never a newer one: a quoted nonce outranks the router
     prompt of a request whose nonce the reply leaves out.
 
     A router prompt is also remembered on its own (prompted.json; a human prompt does not undo it), and the first
     final Stop after it that answers nothing marks the request ended (ended): delivered, with no reply to report.
+
+    The message that has the session started for a request (claude_desktop.start_text) is no router prompt and nobody
+    typed it: it binds nothing and undoes no binding, and the first final Stop after it marks its turn over
+    (start-ended.json), which the wake-up waits for.
     """
     observe_desktop_stop(event, output, store, actor)
     if event.get("agent_id") or event.get("session_id") != actor:
@@ -197,6 +226,15 @@ def capture(event, output, store, actor):
         prompt_text = event.get("prompt")
         carried = next((r["nonce"] for r, _ in requests
                         if isinstance(prompt_text, str) and prompt_text.count(payload(r)) == 1), None)
+        starts = [folder for request, folder in requests
+                  if isinstance(prompt_text, str) and start_marker(request) in prompt_text]
+        if starts and carried is None:
+            # 2026-12-28: it came while the session was already in the wake-up's turn, and as a human prompt it took
+            # that turn's binding away.
+            for folder in starts:
+                if not (folder / "start-prompted.json").exists():
+                    _write(folder / "start-prompted.json", {"at": time.time()})
+            return
         for request, folder in requests:
             if request["nonce"] == carried:
                 binding = {"matched_by": "prompt"}
@@ -205,6 +243,10 @@ def capture(event, output, store, actor):
             elif carried:
                 # Another request's router prompt: this turn answers that one; this request keeps only its nonce.
                 binding = {"matched_by": None}
+            elif notice(prompt_text) and (folder / "prompted.json").exists() and not ended(folder):
+                # 2026-12-28 (research-dev): a test run of the wake-up's own turn ended in the background, and its
+                # notice, taken for the person's prompt, left the reply to that wake-up without a receipt.
+                continue
             else:
                 # Any later human prompt invalidates a previously observed prompt/tool binding.
                 binding = {"matched_by": None, "human_prompt": True}
@@ -219,6 +261,9 @@ def capture(event, output, store, actor):
         text = event.get("last_assistant_message")
         quoted = {r["nonce"] for r, _ in requests if isinstance(text, str) and marker(r) in text}
         _answer(event, requests)
+        for _, folder in requests:
+            if (folder / "start-prompted.json").exists() and not (folder / "start-ended.json").exists():
+                _write(folder / "start-ended.json", {"at": time.time()})
         for request, folder in requests:
             # A turn ended after the router prompt, with no receipt to show for it. A reply that quotes another
             # request's nonce is that request's: this one is still owed its Stop.

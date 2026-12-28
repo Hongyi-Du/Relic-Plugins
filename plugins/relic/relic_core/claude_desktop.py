@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import gui_receipt, runner
 from .desktop import WAITS_AFTER, waits_note
-from .gui_receipt import capture, marker, payload, receipt_matches
+from .gui_receipt import capture, marker, payload, receipt_matches, start_marker
 
 
 class TransportError(RuntimeError):
@@ -624,12 +624,24 @@ def send_user(record, content, label, writer=None):
 # session of a member (the cabinet's, whenever one is live) to start it with a short message; once it is up and idle,
 # the wake-up itself goes into its own inbox as above, word for word. 2026-11-24: after the app restarted on 11-23,
 # OrgBench's benchlead could not be woken for a day, and the CLI route needs a login the person does not keep.
+# The app starts the session's process first and gives it the short message later: on 2026-12-28 research-dev's
+# process was up and idle at 04:59:00Z, the wake-up went in eight seconds later, and the short message came in the
+# middle of that turn, which it ended. So the wake-up waits for the start turn itself (relay_route), and the short
+# message never ends a turn that has other work in it (start_text).
 RELAY_WAIT = 600     # seconds for the seat's session to come up and end the turn that starts it
-RELAY_SETTLE = 8     # seconds it must stay idle before the wake-up goes in, so the start turn has really ended
+RELAY_SETTLE = 8     # seconds it must stay idle after the start turn before the wake-up goes in
+RELAY_QUIET = 60     # seconds it may stay idle with no start turn seen before the wake-up goes in all the same
 RELAY_POLL = 2
 RELAY_PATIENCE = 300  # seconds a wake-up waits for the preferred session to start it, before any idle one will do
-START_TEXT = ("[Relic auto-wake] Relic is starting this session to deliver a wake-up, which follows as soon as this "
-              "turn ends. Do nothing in this turn: end it now with one word.")
+
+
+def start_text(request):
+    """The short message that has the seat's session started (relay_text). It carries the request's start marker, so
+    the session's hooks see its turn begin and end (gui_receipt.capture), and it ends only a turn it started itself."""
+    return ("[Relic auto-wake] %s Relic is starting this session to deliver a wake-up, which follows as soon as this turn "
+            "ends. If this message alone started this turn, do nothing else: end the turn now with one word. If it reached "
+            "you while you were already working, on a Relic wake-up or anything else, or together with the wake-up "
+            "itself, ignore this message and carry on with that work." % start_marker(request))
 
 
 def relay_text(request, desktop=None):
@@ -638,21 +650,22 @@ def relay_text(request, desktop=None):
     if desktop:
         return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session %s (its title in "
                 "Relic: \"%s\"), but the app has not started that session, so Relic cannot reach it, and only a Desktop "
-                "session can start it. Start it for Relic: send it the message between the lines below with "
-                "mcp__ccd_session_mgmt__send_message (session_id %s; or, without that tool, SendMessage with `to` set "
+                "session can start it. Start it for Relic: send it the message between the lines below, word for word, "
+                "with mcp__ccd_session_mgmt__send_message (session_id %s; or, without that tool, SendMessage with `to` set "
                 "to that id). If no session has that id, find the one session titled exactly \"%s\" with "
                 "mcp__ccd_session_mgmt__list_sessions (limit 200) and send it there instead.\n---\n%s\n---\nDo nothing "
                 "else for this request: Relic delivers the wake-up itself once the session is up. If neither finds "
                 "exactly one session, send nothing. End your turn with one short line saying what you did." % (
-                    desktop, request.get("expected"), desktop, request.get("expected"), START_TEXT))
+                    desktop, request.get("expected"), desktop, request.get("expected"), start_text(request)))
     return ("[Relic auto-wake] [Relic relay] Relic has a wake-up for the Claude Desktop session titled exactly \"%s\", "
             "but the app has not started that session, so Relic cannot reach it, and only a Desktop session can start it. "
             "Start it for Relic: find the one session with exactly that title with "
-            "mcp__ccd_session_mgmt__list_sessions (limit 200), then send it the message between the lines below with "
+            "mcp__ccd_session_mgmt__list_sessions (limit 200), then send it the message between the lines below, word "
+            "for word, with "
             "mcp__ccd_session_mgmt__send_message (its sessionId from that list; or, without that tool, SendMessage "
             "with `to` set to that id).\n---\n%s\n---\nDo nothing else for this request: Relic delivers the wake-up "
             "itself once the session is up. If no session or more than one has that title, send nothing. End your "
-            "turn with one short line saying what you did." % (request.get("expected"), START_TEXT))
+            "turn with one short line saying what you did." % (request.get("expected"), start_text(request)))
 
 
 def waited(store, request, now=None):
@@ -703,7 +716,10 @@ def relay_session(store, request, records):
 
 def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, clock=time.monotonic):
     """Have a live Desktop session start the seat's session (relay_session), then deliver the request into the seat's
-    own inbox once that session is up and idle. Returns "sent", like inbox_route."""
+    own inbox once that session has run its start turn and is idle: a turn seen running, or the start turn's Stop
+    (start-ended.json, from the session's own hooks), then RELAY_SETTLE. A session that comes up and shows neither (the
+    app has not given it the short message yet) gets the wake-up only after RELAY_QUIET. Returns "sent", like
+    inbox_route."""
     records = live_records()
     try:
         remember_hosts(store, records)
@@ -722,14 +738,18 @@ def relay_route(store, request, config, folder, writer=None, sleep=time.sleep, c
                          {"nonce": request["nonce"], "via": relay.get("sessionId")})
     except Exception:  # the record is a courtesy; relay.json is what matters
         pass
-    deadline, idle_since, record = clock() + RELAY_WAIT, None, None
+    deadline, idle_since, record, started = clock() + RELAY_WAIT, None, None, False
     while True:
         record = live_session(request.get("carrier"), request.get("expected"))
+        if record is not None and in_turn(record):
+            started = True  # the start turn, or one it reached while the session was at work anyway
+        elif not started and (folder / "start-ended.json").exists():
+            started, idle_since = True, None  # a start turn too short to be seen running: settle from its Stop
         if record is None or in_turn(record) or not_started(record):
             idle_since = None
         elif idle_since is None:
             idle_since = clock()
-        elif clock() - idle_since >= RELAY_SETTLE:
+        elif clock() - idle_since >= (RELAY_SETTLE if started else RELAY_QUIET):
             return inbox_route(request, config, folder, writer=writer)
         if clock() >= deadline:
             break
