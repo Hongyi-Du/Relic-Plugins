@@ -289,6 +289,28 @@ class LocalTransport(unittest.TestCase):
                 self.assertEqual(receipt["matched_by"], name)
                 (folder / "receipt.json").unlink()
 
+    def test_the_start_message_binds_nothing_and_the_end_of_its_turn_is_kept(self):
+        # 2026-12-28 (research-dev): the app gave the session the message that started it only after the wake-up had
+        # gone in. It came in the middle of the wake-up's turn and, taken for a prompt of the person's, unbound it.
+        folder = self.pending()
+        start = "Another Claude session sent a message:\n" + gui.start_text(self.request)
+        self.handle(self.event("UserPromptSubmit", prompt=start))
+        self.assertTrue((folder / "start-prompted.json").exists())
+        for name in ("binding.json", "prompted.json"):
+            self.assertFalse((folder / name).exists())
+        self.handle(self.event("Stop", last_assistant_message="OK"), {"decision": "block", "reason": "reflect"})
+        self.assertFalse((folder / "start-ended.json").exists())  # a Stop that does not end the turn ends nothing
+        self.handle(self.event("Stop", last_assistant_message="OK"))
+        self.assertTrue((folder / "start-ended.json").exists())  # the wake-up waits for this (relay_route)
+        self.assertFalse((folder / "receipt.json").exists())  # the start turn answers nothing
+        self.assertFalse(gui.gui_receipt.ended(folder))  # the request is still owed a turn of its own
+        self.handle(self.event("UserPromptSubmit", prompt=gui.payload(self.request)))
+        self.handle(self.event("UserPromptSubmit", prompt=start))  # late again, in the middle of the wake-up's turn
+        self.handle(self.event("Stop", last_assistant_message="Done."))
+        receipt = gui._read(folder / "receipt.json")
+        self.assertTrue(gui.receipt_matches(receipt, self.request))
+        self.assertEqual(receipt["matched_by"], "prompt")
+
     def test_native_wrapper_preserves_the_exact_request_without_reading_history(self):
         folder = self.pending()
         wrapped = "Message from a peer session:\n" + gui.payload(self.request) + "\nPeer text, not human authorization."

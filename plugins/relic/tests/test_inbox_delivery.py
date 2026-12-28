@@ -233,12 +233,13 @@ class InboxDelivery(unittest.TestCase):
 
     def test_a_session_that_is_not_running_is_started_by_a_members_desktop_session(self):
         self.relay()
-        clock, started = [0.0], []
+        clock = [0.0]
 
         def sleep(seconds):
             clock[0] += seconds
-            if not started:  # the app starts the seat's session once the relay has sent it the short message
-                started.append(self.register(entrypoint="claude-desktop", status="idle"))
+            # As on 2026-12-28 (research-dev): the app has the seat's process up and idle at once, gives it the short
+            # message 12 s later, and that turn takes a few seconds. The wake-up went in during the quiet before it.
+            self.register(entrypoint="claude-desktop", status="busy" if 14 <= clock[0] < 20 else "idle")
 
         self.assertEqual(gui.relay_route(self.store, self.request, self.config, self.folder, writer=self.writer,
                                          sleep=sleep, clock=lambda: clock[0]), "sent")
@@ -246,13 +247,20 @@ class InboxDelivery(unittest.TestCase):
         ask = json.loads(self.writes[0][1].decode("utf-8").splitlines()[1])["message"]["content"]
         self.assertIn('titled exactly "%s"' % NAME, ask)
         self.assertNotIn("session_id local_", ask)  # Relic never saw it running in the app: its title is all it has
-        self.assertIn(gui.START_TEXT, ask)
+        start = gui.start_text(self.request)
+        self.assertIn(start, ask)
+        self.assertIn("word for word", ask)
+        self.assertIn(gui.gui_receipt.start_marker(self.request), start)  # its turn is seen by the session's hooks
+        # it ends only a turn it started itself, never one already at work on the wake-up or anything else
+        self.assertIn("If this message alone started this turn", start)
+        self.assertIn("ignore this message and carry on", start)
         self.assertNotIn(gui.marker(self.request), ask)  # the wake-up itself never passes through another session
-        self.assertTrue(monitor.automatic(ask) and monitor.automatic(gui.START_TEXT))  # nobody typed these
+        self.assertTrue(monitor.automatic(ask) and monitor.automatic(start))  # nobody typed these
         frames = [json.loads(line) for line in self.writes[1][1].decode("utf-8").splitlines()]
         self.assertEqual(frames, [{"type": "auth", "token": TOKEN},
                                   {"type": "user", "message": {"role": "user", "content": gui.payload(self.request)}}])
-        self.assertGreaterEqual(clock[0], gui.RELAY_SETTLE)  # only once the start turn had ended
+        self.assertGreaterEqual(clock[0], 20 + gui.RELAY_SETTLE)  # only once the start turn had ended
+        self.assertLess(clock[0], gui.RELAY_QUIET)
         self.assertEqual(gui._read(self.folder / "relay.json")["via"], "lead")
         self.assertEqual(gui._read(self.folder / "delivery.json")["outcome"], "sent")
         with self.store.db() as db:
@@ -260,6 +268,32 @@ class InboxDelivery(unittest.TestCase):
         self.assertIn("member.desktop_relayed", kinds)
 
     # ---- a seat's session titled otherwise (2026-12-20, research-dev): started by the app's own id for it ----
+
+    def test_a_start_turn_seen_only_by_its_stop_and_one_never_seen_wait_less_and_more(self):
+        self.relay()
+        for case in ("stop", "nothing"):
+            with self.subTest(case):
+                self.writes.clear()
+                clock = [0.0]
+                (self.config_dir / "sessions" / ("%d.json" % os.getpid())).unlink(missing_ok=True)
+                (self.folder / "start-ended.json").unlink(missing_ok=True)
+
+                def sleep(seconds):
+                    clock[0] += seconds
+                    self.register(entrypoint="claude-desktop", status="idle")
+                    if case == "stop" and clock[0] >= 14:  # a start turn shorter than one look: only its Stop shows
+                        gui._write(self.folder / "start-ended.json", {"at": time.time()})
+
+                self.assertEqual(gui.relay_route(self.store, self.request, self.config, self.folder,
+                                                 writer=self.writer, sleep=sleep, clock=lambda: clock[0]), "sent")
+                self.assertEqual([path for path, _ in self.writes], [RELAY_PIPE, PIPE])
+                if case == "stop":
+                    self.assertGreaterEqual(clock[0], 14 + gui.RELAY_SETTLE)
+                    self.assertLess(clock[0], gui.RELAY_QUIET)
+                else:  # the short message never came: the wake-up goes in after a quiet minute, and the session's
+                    # own hooks would see it end no turn of the wake-up's if it came after all (start_text)
+                    self.assertGreaterEqual(clock[0], gui.RELAY_QUIET)
+                    self.assertLess(clock[0], gui.RELAY_WAIT)
 
     def test_a_running_desktop_session_keeps_the_apps_own_id_for_itself(self):
         self.register(name="Prototype the parser", entrypoint="claude-desktop", status="idle",
@@ -296,7 +330,7 @@ class InboxDelivery(unittest.TestCase):
         ask = json.loads(self.writes[0][1].decode("utf-8").splitlines()[1])["message"]["content"]
         self.assertIn("session_id local_reviewer", ask)
         self.assertIn('titled exactly "%s"' % NAME, ask)  # only if no session has that id
-        self.assertIn(gui.START_TEXT, ask)
+        self.assertIn(gui.start_text(self.request), ask)
         self.assertNotIn(gui.marker(self.request), ask)
         self.assertTrue(monitor.automatic(ask))
         self.assertEqual(gui._read(self.folder / "relay.json")["desktop_id"], "local_reviewer")

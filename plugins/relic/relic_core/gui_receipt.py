@@ -101,6 +101,11 @@ def marker(request):
     return "[Relic GUI nonce:%s]" % request["nonce"]
 
 
+def start_marker(request):
+    """What the message carries that has a seat's session started for this request (claude_desktop.start_text)."""
+    return "[Relic start nonce:%s]" % request["nonce"]
+
+
 def payload(request):
     return (marker(request) + "\n" + request["prompt"] + "\n\n" +
             "Relic transport receipt: include %s verbatim in your public final reply "
@@ -172,6 +177,10 @@ def capture(event, output, store, actor):
 
     A router prompt is also remembered on its own (prompted.json; a human prompt does not undo it), and the first
     final Stop after it that answers nothing marks the request ended (ended): delivered, with no reply to report.
+
+    The message that has the session started for a request (claude_desktop.start_text) is no router prompt and nobody
+    typed it: it binds nothing and undoes no binding, and the first final Stop after it marks its turn over
+    (start-ended.json), which the wake-up waits for.
     """
     observe_desktop_stop(event, output, store, actor)
     if event.get("agent_id") or event.get("session_id") != actor:
@@ -197,6 +206,15 @@ def capture(event, output, store, actor):
         prompt_text = event.get("prompt")
         carried = next((r["nonce"] for r, _ in requests
                         if isinstance(prompt_text, str) and prompt_text.count(payload(r)) == 1), None)
+        starts = [folder for request, folder in requests
+                  if isinstance(prompt_text, str) and start_marker(request) in prompt_text]
+        if starts and carried is None:
+            # 2026-12-28: it came while the session was already in the wake-up's turn, and as a human prompt it took
+            # that turn's binding away.
+            for folder in starts:
+                if not (folder / "start-prompted.json").exists():
+                    _write(folder / "start-prompted.json", {"at": time.time()})
+            return
         for request, folder in requests:
             if request["nonce"] == carried:
                 binding = {"matched_by": "prompt"}
@@ -219,6 +237,9 @@ def capture(event, output, store, actor):
         text = event.get("last_assistant_message")
         quoted = {r["nonce"] for r, _ in requests if isinstance(text, str) and marker(r) in text}
         _answer(event, requests)
+        for _, folder in requests:
+            if (folder / "start-prompted.json").exists() and not (folder / "start-ended.json").exists():
+                _write(folder / "start-ended.json", {"at": time.time()})
         for request, folder in requests:
             # A turn ended after the router prompt, with no receipt to show for it. A reply that quotes another
             # request's nonce is that request's: this one is still owed its Stop.
