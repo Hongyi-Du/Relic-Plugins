@@ -6,12 +6,12 @@
   running, Relic has another member's session start it with a short message and delivers the wake-up after that. The
   Claude desktop app gives a started session that message some seconds after its process is up. Relic took the quiet
   before it for the end of the start turn and sent the wake-up first; the short message, which said to end the turn,
-  came in the middle of the wake-up's turn and ended it. Relic now waits until the start turn has run (a minute at most when none comes), and the
-  short message ends only a turn that it started itself.
-  - **借别的成员会话叫醒成员时，叫醒不再白送。** 成员的会话没在运行时，Relic 请另一个成员的会话用一条短消息把它拉起来，然后再送叫醒。
-    Claude 桌面版要在会话进程起来十几秒后，才把这条短消息交给它；Relic 把这段空闲当成启动那一轮已经结束，先送了叫醒。短消息随后在叫醒那一轮的中途
-    才到，它说「结束这一轮」，那一轮就这样结束了。现在 Relic 等启动那一轮真的跑完再送（一分钟都没有动静就直接送），短消息也只结束
-    它自己开始的那一轮。
+  came in the middle of the wake-up's turn and ended it. Relic now waits until the start turn has run (a minute at most
+  when none comes), and the short message ends only a turn that it started itself.
+  - **借别的成员会话叫醒成员时，叫醒不再白送。** 成员的会话没在运行时，Relic 请另一个成员的会话用一条短消息把它拉起来，
+    然后再送叫醒。Claude 桌面版要在会话进程起来十几秒后，才把这条短消息交给它；Relic 把这段空闲当成启动那一轮已经结束，
+    先送了叫醒。短消息随后在叫醒那一轮的中途才到，它说「结束这一轮」，那一轮就这样结束了。现在 Relic 等启动那一轮真的跑
+    完再送（一分钟都没有动静就直接送），短消息也只结束它自己开始的那一轮。
 - **A reply to a wake-up in the desktop app reaches its waker also when a background job ends during the turn.** The
   notice that such a job, a session the member started, or its pull request's checks send into the session was taken
   for the person's own prompt, and the reply that ended the turn was not passed on. Such a notice is now part of the
